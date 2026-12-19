@@ -15393,7 +15393,10 @@ mod tests {
     }
 
     #[test]
-    #[cfg_attr(windows, ignore = "known Windows failure in v0.1.0 CI run 50488116489; tracked for fix")]
+    #[cfg_attr(
+        windows,
+        ignore = "known Windows failure in v0.1.0 CI run 50488116489; tracked for fix"
+    )]
     fn server_turn_sse_permission_bridge_and_cancel() {
         let (state, listener, addr) = test_state("turn");
         let server_state = state.clone();
@@ -15519,7 +15522,10 @@ mod tests {
     }
 
     #[test]
-    #[cfg_attr(windows, ignore = "known Windows failure in v0.1.0 CI run 50488116489; tracked for fix")]
+    #[cfg_attr(
+        windows,
+        ignore = "known Windows failure in v0.1.0 CI run 50488116489; tracked for fix"
+    )]
     fn server_turn_image_attachments_staged_and_strict() {
         // Round 414: a turn with images stages them
         // privately and hands the child --image=<path>
@@ -15646,7 +15652,10 @@ mod tests {
     }
 
     #[test]
-    #[cfg_attr(windows, ignore = "known Windows failure in v0.1.0 CI run 50488116489; tracked for fix")]
+    #[cfg_attr(
+        windows,
+        ignore = "known Windows failure in v0.1.0 CI run 50488116489; tracked for fix"
+    )]
     fn server_turn_text_file_attachments_staged_and_strict() {
         // Round 418: a turn with files stages a private
         // manifest and names it by bridge env (content
@@ -21676,7 +21685,10 @@ mod tests {
     }
 
     #[test]
-    #[cfg_attr(windows, ignore = "known Windows failure in v0.1.0 CI run 50488116489; tracked for fix")]
+    #[cfg_attr(
+        windows,
+        ignore = "known Windows failure in v0.1.0 CI run 50488116489; tracked for fix"
+    )]
     fn acp_initialize_new_prompt_permission_round_trip() {
         let (state, _listener, _addr) = test_state("acp");
         let (line_tx, line_rx) = std::sync::mpsc::channel::<String>();
@@ -21766,7 +21778,10 @@ mod tests {
     }
 
     #[test]
-    #[cfg_attr(windows, ignore = "known Windows failure in v0.1.0 CI run 50488116489; tracked for fix")]
+    #[cfg_attr(
+        windows,
+        ignore = "known Windows failure in v0.1.0 CI run 50488116489; tracked for fix"
+    )]
     fn acp_session_load_replays_history_and_prompts() {
         use boc_core::types::{ImageAttachment, Message, ToolCall};
         let (state, _listener, _addr) = test_state("acp-load");
@@ -21928,7 +21943,10 @@ mod tests {
     }
 
     #[test]
-    #[cfg_attr(windows, ignore = "known Windows failure in v0.1.0 CI run 50488116489; tracked for fix")]
+    #[cfg_attr(
+        windows,
+        ignore = "known Windows failure in v0.1.0 CI run 50488116489; tracked for fix"
+    )]
     fn acp_session_resume_reattaches_without_replay() {
         // Round 383: session/resume reattaches to a stored
         // session with NO history replay (the ACP resume
@@ -22090,7 +22108,10 @@ mod tests {
     }
 
     #[test]
-    #[cfg_attr(windows, ignore = "known Windows failure in v0.1.0 CI run 50488116489; tracked for fix")]
+    #[cfg_attr(
+        windows,
+        ignore = "known Windows failure in v0.1.0 CI run 50488116489; tracked for fix"
+    )]
     fn acp_session_list_discovers_loadable_only() {
         // Round 384: session/list discovers exactly the
         // sessions this process could load/resume —
@@ -22240,7 +22261,10 @@ mod tests {
     }
 
     #[test]
-    #[cfg_attr(windows, ignore = "known Windows failure in v0.1.0 CI run 50488116489; tracked for fix")]
+    #[cfg_attr(
+        windows,
+        ignore = "known Windows failure in v0.1.0 CI run 50488116489; tracked for fix"
+    )]
     fn acp_session_close_detaches_keeps_saved_and_reattaches() {
         // Round 385: session/close detaches a session from
         // this process and keeps the saved session — not
@@ -22419,7 +22443,10 @@ mod tests {
     }
 
     #[test]
-    #[cfg_attr(windows, ignore = "known Windows failure in v0.1.0 CI run 50488116489; tracked for fix")]
+    #[cfg_attr(
+        windows,
+        ignore = "known Windows failure in v0.1.0 CI run 50488116489; tracked for fix"
+    )]
     fn acp_session_close_mid_prompt_cancels_and_detaches() {
         // Round 385: closing the running session mid-prompt
         // cancels its turn (as session/cancel would) and
@@ -22542,7 +22569,10 @@ mod tests {
     }
 
     #[test]
-    #[cfg_attr(windows, ignore = "known Windows failure in v0.1.0 CI run 50488116489; tracked for fix")]
+    #[cfg_attr(
+        windows,
+        ignore = "known Windows failure in v0.1.0 CI run 50488116489; tracked for fix"
+    )]
     fn acp_session_fork_branches_attaches_and_prompts() {
         // Round 386: session/fork branches a stored
         // session into a new attached one — source
@@ -22704,7 +22734,10 @@ mod tests {
     }
 
     #[test]
-    #[cfg_attr(windows, ignore = "known Windows failure in v0.1.0 CI run 50488116489; tracked for fix")]
+    #[cfg_attr(
+        windows,
+        ignore = "known Windows failure in v0.1.0 CI run 50488116489; tracked for fix"
+    )]
     fn acp_session_fork_refuses_unloadable_and_mid_prompt() {
         // Round 386: the forkable set is exactly what
         // session/list offers — archived sessions and
