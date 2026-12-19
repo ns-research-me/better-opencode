@@ -226,7 +226,7 @@ jobs:
           $lines | Set-Content -Encoding ascii dist/SHA256SUMS.txt
           Get-Content dist/SHA256SUMS.txt
       # Round 423: smoke the staged set on the runner itself
-      # (exact files, hashes, x64 PE, boc CLI legs, NSIS
+      # (exact files, hashes, app/CLI x64 PE, NSIS
       # silent install/launch/uninstall). Only for the full
       # nsis+msi set the script expects; a subset dispatch
       # skips it loudly in the step name. First run is also

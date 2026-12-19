@@ -42,7 +42,7 @@ test("smoke script covers artifacts, hashes, boc, install, MSI", () => {
     String.raw`_x64-setup\.exe`, String.raw`_x64_en-US\.msi`,
     String.raw`_x64-portable\.exe`, String.raw`^boc_(?<v>`,
     String.raw`^SHA256SUMS\.txt$`, "Get-FileHash",
-    "0x8664", // x64 PE machine check
+    "0x8664", "0x014c", // app/CLI x64, NSIS x86 bootstrapper or x64
     '"--version"', '"-V"', '"--help"', "Quick start",
     "smoke-test-no-such-command", "completions powershell",
     "Register-ArgumentCompleter", "doctor --json",
