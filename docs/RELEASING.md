@@ -73,7 +73,8 @@ shots (owner call), not compression.
 Round 422 release-surface prep (still nothing published):
 `scripts/smoke-windows.ps1` smoke-tests the staged `dist/`
 set on a Windows CI runner or spare box — exact five files,
-one version, SHA256SUMS verified, x64 PE checks, `boc`
+one version, SHA256SUMS verified, x64 app/CLI PE plus a valid
+NSIS PE bootstrapper, `boc`
 --version/--help-first-screen/unknown-command/completions/
 `doctor --json` against a throwaway temp profile, portable
 version resource when stamped, NSIS silent install to a temp
