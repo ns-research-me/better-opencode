@@ -4899,7 +4899,10 @@ mod tests {
     }
 
     #[test]
-    #[cfg_attr(windows, ignore = "known Windows failure in v0.1.0 CI run 50488845308; tracked for fix")]
+    #[cfg_attr(
+        windows,
+        ignore = "known Windows failure in v0.1.0 CI run 50488845308; tracked for fix"
+    )]
     fn uri_round_trip() {
         let path = PathBuf::from("/home/user/my project/src/#main.rs");
         let uri = path_to_uri(&path);
@@ -5496,7 +5499,10 @@ while True:
     }
 
     #[tokio::test]
-    #[cfg_attr(windows, ignore = "known Windows failure in v0.1.0 CI run 50488845308; tracked for fix")]
+    #[cfg_attr(
+        windows,
+        ignore = "known Windows failure in v0.1.0 CI run 50488845308; tracked for fix"
+    )]
     async fn lsp_config_disabled_refuses_and_configured_launch_reaches_server() {
         // Round 279: a disabled server refuses by
         // name before spawning; a configured
@@ -5693,7 +5699,10 @@ while True:
     }
 
     #[tokio::test]
-    #[cfg_attr(windows, ignore = "known Windows failure in v0.1.0 CI run 50488845308; tracked for fix")]
+    #[cfg_attr(
+        windows,
+        ignore = "known Windows failure in v0.1.0 CI run 50488845308; tracked for fix"
+    )]
     async fn fake_custom_server_diagnostics_scan_and_query() {
         // Round 281: a trusted custom server runs
         // for diagnostics (file + project scan) and
@@ -5864,7 +5873,10 @@ while True:
     /// servers are covered by the ignored test below (they are not
     /// installed everywhere).
     #[tokio::test]
-    #[cfg_attr(windows, ignore = "known Windows failure in v0.1.0 CI run 50488845308; tracked for fix")]
+    #[cfg_attr(
+        windows,
+        ignore = "known Windows failure in v0.1.0 CI run 50488845308; tracked for fix"
+    )]
     async fn fake_server_diagnostics_round_trip() {
         if find_on_path("python3").is_none() {
             eprintln!("skipping: python3 not available for fake LSP server");
@@ -6088,7 +6100,10 @@ while True:
     }
 
     #[tokio::test]
-    #[cfg_attr(windows, ignore = "known Windows failure in v0.1.0 CI run 50488845308; tracked for fix")]
+    #[cfg_attr(
+        windows,
+        ignore = "known Windows failure in v0.1.0 CI run 50488845308; tracked for fix"
+    )]
     async fn pool_reuses_server_syncs_changes_and_caches() {
         if find_on_path("python3").is_none() {
             eprintln!("skipping: python3 not available for fake LSP server");
@@ -6144,7 +6159,10 @@ while True:
     }
 
     #[tokio::test]
-    #[cfg_attr(windows, ignore = "known Windows failure in v0.1.0 CI run 50488845308; tracked for fix")]
+    #[cfg_attr(
+        windows,
+        ignore = "known Windows failure in v0.1.0 CI run 50488845308; tracked for fix"
+    )]
     async fn pool_evicts_idle_server_and_respawns() {
         if find_on_path("python3").is_none() {
             eprintln!("skipping: python3 not available for fake LSP server");
@@ -6175,7 +6193,10 @@ while True:
     }
 
     #[tokio::test]
-    #[cfg_attr(windows, ignore = "known Windows failure in v0.1.0 CI run 50488845308; tracked for fix")]
+    #[cfg_attr(
+        windows,
+        ignore = "known Windows failure in v0.1.0 CI run 50488845308; tracked for fix"
+    )]
     async fn pool_respawns_dead_server_once() {
         if find_on_path("python3").is_none() {
             eprintln!("skipping: python3 not available for fake LSP server");
@@ -6206,7 +6227,10 @@ while True:
     }
 
     #[tokio::test]
-    #[cfg_attr(windows, ignore = "known Windows failure in v0.1.0 CI run 50488845308; tracked for fix")]
+    #[cfg_attr(
+        windows,
+        ignore = "known Windows failure in v0.1.0 CI run 50488845308; tracked for fix"
+    )]
     async fn pool_capacity_evicts_least_recently_used() {
         if find_on_path("python3").is_none() {
             eprintln!("skipping: python3 not available for fake LSP server");
@@ -6322,7 +6346,10 @@ while True:
     }
 
     #[test]
-    #[cfg_attr(windows, ignore = "known Windows failure in v0.1.0 CI run 50488845308; tracked for fix")]
+    #[cfg_attr(
+        windows,
+        ignore = "known Windows failure in v0.1.0 CI run 50488845308; tracked for fix"
+    )]
     fn lsp_results_are_confined_cleaned_and_capped() {
         // Round 280: outside-root locations/symbols
         // are counted, never shown; hover/symbol
@@ -6398,7 +6425,10 @@ while True:
     }
 
     #[test]
-    #[cfg_attr(windows, ignore = "known Windows failure in v0.1.0 CI run 50488845308; tracked for fix")]
+    #[cfg_attr(
+        windows,
+        ignore = "known Windows failure in v0.1.0 CI run 50488845308; tracked for fix"
+    )]
     fn call_hierarchy_results_are_confined_cleaned_and_capped() {
         // Round 282: prepare/incoming/outgoing
         // entries outside the root are counted,
@@ -6485,7 +6515,10 @@ while True:
     }
 
     #[tokio::test]
-    #[cfg_attr(windows, ignore = "known Windows failure in v0.1.0 CI run 50488845308; tracked for fix")]
+    #[cfg_attr(
+        windows,
+        ignore = "known Windows failure in v0.1.0 CI run 50488845308; tracked for fix"
+    )]
     async fn fake_server_lsp_operations_round_trip() {
         // Round 280: all five operations over the
         // pooled fake server; position converts
@@ -6770,7 +6803,10 @@ while True:
     }
 
     #[tokio::test]
-    #[cfg_attr(windows, ignore = "known Windows failure in v0.1.0 CI run 50488845308; tracked for fix")]
+    #[cfg_attr(
+        windows,
+        ignore = "known Windows failure in v0.1.0 CI run 50488845308; tracked for fix"
+    )]
     async fn incoming_calls_without_prepare_item_refuses_honestly() {
         // Round 282: when prepareCallHierarchy
         // reports no item, incoming/outgoing must
