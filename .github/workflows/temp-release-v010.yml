@@ -1,0 +1,32 @@
+name: Temporary release v0.1.0
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: better-opencode-windows-unsigned
+          path: artifacts
+          github-token: ${{ github.token }}
+          run-id: 50498275705
+      - name: Create release v0.1.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          find artifacts -type f | sort
+          mapfile -t files < <(find artifacts -type f \( -iname '*.exe' -o -iname '*.msi' -o -iname 'SHA256SUMS.txt' \) | sort)
+          test "${#files[@]}" -ge 3
+          printf '%s\n' "${files[@]}"
+          cat > notes.md <<'EOF'
+          ## Better OpenCode v0.1.0
+
+          Partial release — more is coming soon.
+
+          Windows x64 builds are attached: NSIS installer (.exe), MSI installer, and portable executable. These builds are unsigned, so Windows SmartScreen may warn on first launch. Verify downloads against SHA256SUMS.txt.
+          EOF
+          gh release create v0.1.0 "${files[@]}" --repo "$GITHUB_REPOSITORY" --title "Better OpenCode v0.1.0" --notes-file notes.md --target "$GITHUB_SHA"
