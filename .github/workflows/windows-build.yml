@@ -77,7 +77,7 @@ jobs:
           rustfmt --edition 2021 --check src-tauri/src/main.rs
           if ($LASTEXITCODE -ne 0) { throw "shell rustfmt check failed" }
       - name: UI tests
-        run: node --test "tests/ui/*.test.mjs"
+        run: node --test tests/ui
       # cargo install tauri-cli compiles for several minutes;
       # cache the one binary it produces. Pinned EXACTLY to
       # 2.13.1, matching the locked tauri crate (src-tauri/
