@@ -98,7 +98,7 @@ jobs:
           node --check scripts/check-ui.mjs
           node --check scripts/screenshots.mjs
       - name: UI unit tests
-        run: node --test "tests/ui/*.test.mjs"
+        run: node --test tests/ui
       - name: Docs site builds, internal links OK
         run: python3 scripts/build-docs-site.py --check
       # Dependency CVE check of BOTH lockfiles (OSV/RustSec).

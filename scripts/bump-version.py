@@ -16,7 +16,7 @@ After --apply, regenerate the lockfiles and re-run the gates
 (the script prints the exact commands):
     cargo check --workspace          # root Cargo.lock
     cargo check --manifest-path src-tauri/Cargo.toml
-    cargo test --workspace && node --test "tests/ui/*.test.mjs"
+    cargo test --workspace && node --test tests/ui
 """
 import argparse
 import re
@@ -171,7 +171,7 @@ def main():
     print("  cargo check --workspace")
     print("  cargo check --manifest-path src-tauri/Cargo.toml"
           "  # may need webkit2gtk locally; CI regenerates too")
-    print('  cargo test --workspace && node --test "tests/ui/*.test.mjs"')
+    print('  cargo test --workspace && node --test tests/ui')
     print("  # then update docs/RELEASING.md version discussion"
           " by hand (it argues 0.1.0 vs 1.0.0).")
     if missing:
