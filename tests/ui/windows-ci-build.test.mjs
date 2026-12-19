@@ -32,6 +32,8 @@ test("windows workflow is parked, manual-only, read-only, secret-free", () => {
   assert.doesNotMatch(workflow, /contents: write|packages: write/);
   assert.match(workflow, /runs-on: windows-latest/);
   assert.match(workflow, /x86_64-pc-windows-msvc/);
+  assert.match(workflow,
+    /GIT_CONFIG_KEY_0: core\.autocrlf\n\s+GIT_CONFIG_VALUE_0: "false"/);
 });
 
 test("tests run before bundling; bundle targets are allowlisted", () => {

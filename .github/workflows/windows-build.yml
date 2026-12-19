@@ -43,6 +43,10 @@ jobs:
           # Read-only token, nothing pushes: do not leave
           # credentials in .git/config for later steps.
           persist-credentials: false
+        env:
+          GIT_CONFIG_COUNT: 1
+          GIT_CONFIG_KEY_0: core.autocrlf
+          GIT_CONFIG_VALUE_0: "false"
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: x86_64-pc-windows-msvc
