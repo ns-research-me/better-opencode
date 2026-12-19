@@ -1,0 +1,41 @@
+[package]
+name = "better-opencode"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+authors = ["Nibal Sleem"]
+description = "Better OpenCode desktop shell (Tauri 2) — name undecided"
+
+# Standalone crate: the root workspace excludes src-tauri so the headless
+# core/CLI can build and test on machines without webkit2gtk dev libraries.
+#
+# NOTE: the bundle identifier in tauri.conf.json
+# ("app.betteropencode.desktop") is a PLACEHOLDER. Pick the real
+# identifier (tied to the final app name) before the first release;
+# changing it afterwards breaks app identity (updates, per-app data,
+# future keyring entries).
+[workspace]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+boc-core = { path = "../crates/core" }
+tauri = { version = "2", features = ["tray-icon"] }
+# Native folder picker for pick_project_folder (DialogExt::dialog()).
+tauri-plugin-dialog = "2"
+# OS notification for notify_turn_complete (fixed generic text,
+# opt-in from Settings). Driven from Rust only — the UI never gets
+# the plugin's JS permissions, it calls our own command with a kind.
+tauri-plugin-notification = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["full"] }
+dirs = "7"
+# HTTP client handed to boc-core's OAuth discovery/token calls
+# (same version/features as boc-core's own reqwest).
+reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls"] }
+
+[profile.release]
+# Keep release builds reasonable for a desktop app.
+opt-level = 2

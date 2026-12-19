@@ -1,0 +1,9 @@
+{
+  "description": "Add two numbers",
+  "command": ["python3", ".opencode/tools/add.py"],
+  "args": {
+    "a": { "type": "number", "description": "First number", "required": true },
+    "b": { "type": "number", "description": "Second number", "required": true }
+  },
+  "timeout_ms": 10000
+}

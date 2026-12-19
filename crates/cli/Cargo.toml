@@ -1,0 +1,19 @@
+[package]
+name = "boc-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+[[bin]]
+name = "boc"
+path = "src/main.rs"
+[dependencies]
+boc-core = { path = "../core" }
+tokio = { version = "1", features = ["full"] }
+anyhow = "1"
+serde_json = "1"
+# Round 372: `boc tui` terminal handling (raw mode, alternate
+# screen, key/resize/mouse/paste events) on Unix + Windows.
+# Mature, single-purpose; the frame renderer/state machine are
+# ours (tui.rs), no ratatui. Default features minus derive-more.
+crossterm = { version = "0.29", default-features = false, features = ["bracketed-paste", "events", "windows"] }

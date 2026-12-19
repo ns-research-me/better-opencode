@@ -1,0 +1,63 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "app": {
+    "security": {
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src ipc: http://ipc.localhost"
+    },
+    "windows": [
+      {
+        "label": "main",
+        "height": 820,
+        "minHeight": 600,
+        "minWidth": 900,
+        "resizable": true,
+        "title": "Better OpenCode",
+        "width": 1280
+      }
+    ],
+    "withGlobalTauri": true
+  },
+  "build": {
+    "frontendDist": "../ui"
+  },
+  "bundle": {
+    "active": true,
+    "category": "DeveloperTool",
+    "copyright": "Copyright \u00a9 2026 Nibal Sleem",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "longDescription": "Better OpenCode: a desktop coding agent. Pick a model from OpenCode Zen, Inferway, UncensoredLabs, Experiential Labs, OpenRouter or a custom endpoint, connect MCP servers in one click, and approve writes, shell and MCP calls before they run.",
+    "publisher": "Nibal Sleem",
+    "shortDescription": "Open-source coding agent desktop app with one-click MCP connect.",
+    "targets": "all",
+    "windows": {
+      "webviewInstallMode": {
+        "type": "downloadBootstrapper",
+        "silent": true
+      },
+      "nsis": {
+        "installerIcon": "icons/icon.ico",
+        "uninstallerIcon": "icons/icon.ico",
+        "headerImage": "icons/nsis-header.bmp",
+        "sidebarImage": "icons/nsis-sidebar.bmp",
+        "installMode": "currentUser",
+        "languages": [
+          "English"
+        ],
+        "displayLanguageSelector": false
+      },
+      "wix": {
+        "language": "en-US",
+        "upgradeCode": "566c9590-f16e-5484-9aee-e0cfcadb3083"
+      }
+    }
+  },
+  "identifier": "app.betteropencode.desktop",
+  "productName": "Better OpenCode",
+  "version": "0.1.0"
+}
