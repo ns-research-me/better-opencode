@@ -1562,6 +1562,7 @@ async fn air_probe(def: &FormatterDef, program: &Path, project_root: &Path) -> A
     }
 }
 
+#[allow(clippy::needless_bool)] // cfg(unix) block below makes the early return necessary on unix
 fn is_executable(path: &Path) -> bool {
     if !path.is_file() {
         return false;

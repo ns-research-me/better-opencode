@@ -3201,7 +3201,7 @@ pub fn add_custom(
         entry["enabled"] = json!(false);
     }
 
-    let created_file = mcp_root.is_none() && !mcp_path.exists();
+    let _created_file = mcp_root.is_none() && !mcp_path.exists();
     let mut root = mcp_root.unwrap_or_else(|| json!({}));
     let servers = root
         .as_object_mut()
@@ -3226,7 +3226,7 @@ pub fn add_custom(
         return Err(err).with_context(|| format!("replacing {}", mcp_path.display()));
     }
     #[cfg(unix)]
-    if created_file && secrets_written {
+    if _created_file && secrets_written {
         use std::os::unix::fs::PermissionsExt;
         let _ = std::fs::set_permissions(&mcp_path, std::fs::Permissions::from_mode(0o600));
     }
