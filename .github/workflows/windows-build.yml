@@ -43,6 +43,10 @@ jobs:
           # Read-only token, nothing pushes: do not leave
           # credentials in .git/config for later steps.
           persist-credentials: false
+        env:
+          GIT_CONFIG_COUNT: 1
+          GIT_CONFIG_KEY_0: core.autocrlf
+          GIT_CONFIG_VALUE_0: "false"
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: x86_64-pc-windows-msvc
@@ -77,7 +81,7 @@ jobs:
           rustfmt --edition 2021 --check src-tauri/src/main.rs
           if ($LASTEXITCODE -ne 0) { throw "shell rustfmt check failed" }
       - name: UI tests
-        run: node --test "tests/ui/*.test.mjs"
+        run: node --test tests/ui
       # cargo install tauri-cli compiles for several minutes;
       # cache the one binary it produces. Pinned EXACTLY to
       # 2.13.1, matching the locked tauri crate (src-tauri/
@@ -222,7 +226,7 @@ jobs:
           $lines | Set-Content -Encoding ascii dist/SHA256SUMS.txt
           Get-Content dist/SHA256SUMS.txt
       # Round 423: smoke the staged set on the runner itself
-      # (exact files, hashes, x64 PE, boc CLI legs, NSIS
+      # (exact files, hashes, app/CLI x64 PE, NSIS
       # silent install/launch/uninstall). Only for the full
       # nsis+msi set the script expects; a subset dispatch
       # skips it loudly in the step name. First run is also

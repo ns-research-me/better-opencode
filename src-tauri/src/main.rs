@@ -1354,7 +1354,7 @@ impl SendResult {
 /// a key we fall back to the static list, or a placeholder entry whose
 /// empty model id makes `send_message` explain what is missing.
 #[tauri::command]
-async fn list_models(state: State<'_, AppState>) -> Vec<ModelInfo> {
+async fn list_models(state: State<'_, AppState>) -> Result<Vec<ModelInfo>, String> {
     // Round 226: every resolvable provider over the
     // merged config — built-ins, configured custom,
     // config-only and trusted-layer providers (the
@@ -1406,7 +1406,7 @@ async fn list_models(state: State<'_, AppState>) -> Vec<ModelInfo> {
         }
     }
     *lock(&state.model_catalog) = models.clone();
-    models
+    Ok(models)
 }
 
 async fn models_for_preset(preset: &ProviderPreset, explicit: Option<&str>) -> Vec<ModelInfo> {
@@ -8995,7 +8995,9 @@ async fn summarize_session(
 /// (trusted layers + user; project ignored) — `disable` makes
 /// no network request, `auto` checks + notifies only.
 #[tauri::command]
-async fn check_for_updates(state: State<'_, AppState>) -> boc_core::update::UpdateCheck {
+async fn check_for_updates(
+    state: State<'_, AppState>,
+) -> Result<boc_core::update::UpdateCheck, String> {
     let (config_url, user) = {
         let config = lock(&state.config);
         (config.update_url.clone(), config.clone())
@@ -9006,12 +9008,12 @@ async fn check_for_updates(state: State<'_, AppState>) -> boc_core::update::Upda
     );
     let root = lock(&state.current_project).clone();
     let merged = discover_merged_config(root.as_deref(), &user);
-    boc_core::update::check_for_updates_with_settings(
+    Ok(boc_core::update::check_for_updates_with_settings(
         endpoint.as_deref(),
         boc_core::update::CURRENT_VERSION,
         &merged.update,
     )
-    .await
+    .await)
 }
 
 // ------------------------------------------------------------------ desktop

@@ -14,7 +14,8 @@
        consistent version in every filename.
     2. Every SHA256SUMS.txt line matches the file on disk, and
        the sums file lists exactly the four artifacts.
-    3. All three exes are x64 PE binaries.
+    3. The app and CLI are x64 PE binaries; the NSIS installer
+       is a valid x86 or x64 PE bootstrapper.
     4. boc_*.exe: --version / -V print exactly "boc <version>",
        --help exits 0 and its first screen shows the quick
        start, an unknown command exits non-zero, PowerShell
@@ -107,17 +108,16 @@ function Invoke-Exe($Path, $Arguments, $TimeoutSec) {
     }
 }
 
-# x64 PE check: MZ header, PE signature, machine 0x8664.
-function Test-X64Pe($Path) {
+# PE machine check: MZ header, PE signature, then machine type.
+function Get-PeMachine($Path) {
     $bytes = [System.IO.File]::ReadAllBytes($Path)
     if ($bytes.Length -lt 0x40 -or $bytes[0] -ne 0x4D -or $bytes[1] -ne 0x5A) {
-        return $false
+        return $null
     }
     $peAt = [System.BitConverter]::ToInt32($bytes, 0x3C)
-    if ($peAt -lt 0 -or $peAt + 6 -gt $bytes.Length) { return $false }
-    if ($bytes[$peAt] -ne 0x50 -or $bytes[$peAt + 1] -ne 0x45) { return $false }
-    $machine = [System.BitConverter]::ToUInt16($bytes, $peAt + 4)
-    return ($machine -eq 0x8664)
+    if ($peAt -lt 0 -or $peAt + 6 -gt $bytes.Length) { return $null }
+    if ($bytes[$peAt] -ne 0x50 -or $bytes[$peAt + 1] -ne 0x45) { return $null }
+    return [System.BitConverter]::ToUInt16($bytes, $peAt + 4)
 }
 
 Write-Host "== Better OpenCode Windows smoke test =="
@@ -211,10 +211,18 @@ if ($found.ContainsKey("SHA256SUMS")) {
     }
 }
 
-# ---- 3. x64 PE ----------------------------------------------
+# ---- 3. PE architecture -------------------------------------
 foreach ($label in @("NSIS setup", "portable exe", "boc CLI exe")) {
     if (-not $found.ContainsKey($label)) { continue }
-    if (Test-X64Pe $found[$label].FullName) {
+    $machine = Get-PeMachine $found[$label].FullName
+    if ($label -eq "NSIS setup") {
+        if ($machine -in @(0x014c, 0x8664)) {
+            $arch = if ($machine -eq 0x014c) { "x86 bootstrapper" } else { "x64" }
+            Report "PASS" "valid PE installer: $($found[$label].Name)" $arch
+        } else {
+            Report "FAIL" "valid PE installer: $($found[$label].Name)" "invalid or unsupported PE machine"
+        }
+    } elseif ($machine -eq 0x8664) {
         Report "PASS" "x64 PE: $($found[$label].Name)" ""
     } else {
         Report "FAIL" "x64 PE: $($found[$label].Name)" "not an x64 Windows executable"

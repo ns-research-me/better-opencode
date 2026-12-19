@@ -7,7 +7,7 @@
  * publish/sign nothing. Nothing here enables
  * Actions or publishes the repo — that stays
  * the owner's explicit go. Run:
- * node --test "tests/ui/*.test.mjs" */
+ * node --test tests/ui */
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, statSync } from "node:fs";
@@ -32,11 +32,13 @@ test("windows workflow is parked, manual-only, read-only, secret-free", () => {
   assert.doesNotMatch(workflow, /contents: write|packages: write/);
   assert.match(workflow, /runs-on: windows-latest/);
   assert.match(workflow, /x86_64-pc-windows-msvc/);
+  assert.match(workflow,
+    /GIT_CONFIG_KEY_0: core\.autocrlf\n\s+GIT_CONFIG_VALUE_0: "false"/);
 });
 
 test("tests run before bundling; bundle targets are allowlisted", () => {
   const testAt = workflow.indexOf("cargo test --workspace");
-  const uiAt = workflow.indexOf('node --test "tests/ui/*.test.mjs"');
+  const uiAt = workflow.indexOf("node --test tests/ui");
   const buildAt = workflow.indexOf("cargo tauri build");
   assert.ok(testAt > -1 && uiAt > testAt && buildAt > uiAt);
   assert.match(workflow, /cargo clippy --workspace --all-targets -- -D warnings/);
