@@ -1381,8 +1381,8 @@ fn air_probe_cache_key(
     let file_identity = {
         use std::os::windows::fs::MetadataExt;
         (
-            metadata.volume_serial_number().map(u64::from).unwrap_or(0),
-            metadata.file_index().unwrap_or(0),
+            metadata.creation_time(),
+            metadata.last_write_time(),
         )
     };
     #[cfg(not(any(unix, windows)))]
