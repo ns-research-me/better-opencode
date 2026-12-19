@@ -805,7 +805,10 @@ mod tests {
     }
 
     #[test]
-    #[cfg_attr(windows, ignore = "known Windows failure in v0.1.0 CI run 50488845308; tracked for fix")]
+    #[cfg_attr(
+        windows,
+        ignore = "known Windows failure in v0.1.0 CI run 50488845308; tracked for fix"
+    )]
     fn create_list_dirty_remove_roundtrip() {
         let Some(repo) = temp_repo() else { return };
         let created = create_worktree(&repo, "Fix Parser!", None).unwrap();
@@ -846,7 +849,10 @@ mod tests {
     }
 
     #[test]
-    #[cfg_attr(windows, ignore = "known Windows failure in v0.1.0 CI run 50488845308; tracked for fix")]
+    #[cfg_attr(
+        windows,
+        ignore = "known Windows failure in v0.1.0 CI run 50488845308; tracked for fix"
+    )]
     fn unmerged_branch_is_kept_and_reported() {
         let Some(repo) = temp_repo() else { return };
         let created = create_worktree(&repo, "experiment", None).unwrap();
@@ -877,7 +883,10 @@ mod tests {
     }
 
     #[test]
-    #[cfg_attr(windows, ignore = "known Windows failure in v0.1.0 CI run 50488845308; tracked for fix")]
+    #[cfg_attr(
+        windows,
+        ignore = "known Windows failure in v0.1.0 CI run 50488845308; tracked for fix"
+    )]
     fn base_ref_validation() {
         let Some(repo) = temp_repo() else { return };
         assert!(create_worktree(&repo, "a", Some("--upload-pack=touch")).is_err());
@@ -964,7 +973,10 @@ mod tests {
     }
 
     #[test]
-    #[cfg_attr(windows, ignore = "known Windows failure in v0.1.0 CI run 50488845308; tracked for fix")]
+    #[cfg_attr(
+        windows,
+        ignore = "known Windows failure in v0.1.0 CI run 50488845308; tracked for fix"
+    )]
     fn create_worktree_in_configured_parent() {
         let Some(repo) = temp_repo() else { return };
         let parent = temp_dir("parent").join("trees");
@@ -991,7 +1003,10 @@ mod tests {
     }
 
     #[test]
-    #[cfg_attr(windows, ignore = "known Windows failure in v0.1.0 CI run 50488845308; tracked for fix")]
+    #[cfg_attr(
+        windows,
+        ignore = "known Windows failure in v0.1.0 CI run 50488845308; tracked for fix"
+    )]
     fn repo_root_from_linked_worktree() {
         let Some(repo) = temp_repo() else { return };
         let created = create_worktree(&repo, "nested", None).unwrap();

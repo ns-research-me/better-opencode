@@ -1486,7 +1486,10 @@ mod tests {
     }
 
     #[test]
-    #[cfg_attr(windows, ignore = "known Windows failure in v0.1.0 CI run 50488845308; tracked for fix")]
+    #[cfg_attr(
+        windows,
+        ignore = "known Windows failure in v0.1.0 CI run 50488845308; tracked for fix"
+    )]
     fn configured_entries_load_after_agents_in_order_with_globs() {
         // Round 232: relative path + glob entries
         // load after AGENTS.md, in listed order,
