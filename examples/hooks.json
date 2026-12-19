@@ -1,0 +1,13 @@
+{
+  "hooks": {
+    "PostToolUse": [
+      { "matcher": "edit_file|write_file", "command": "cargo fmt" }
+    ],
+    "PreToolUse": [
+      { "matcher": "bash", "command": "grep -q 'rm -rf' && { echo 'refusing rm -rf from the agent' >&2; exit 2; } || true" }
+    ],
+    "UserPromptSubmit": [
+      { "command": "git branch --show-current 2>/dev/null | sed 's/^/branch: /'" }
+    ]
+  }
+}

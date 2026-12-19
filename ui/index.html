@@ -1,0 +1,1018 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="description" content="Better OpenCode (name undecided) — open-source desktop coding agent with one-click MCP connect. MVP, not yet released." />
+<meta name="theme-color" content="#0a0a0b" />
+<title>Better OpenCode</title>
+<script src="theme-init.js"></script>
+<script src="i18n.js"></script>
+<link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+<a class="skip-link" href="#composer-input" data-i18n="skipToComposer">Skip to the message box</a>
+<div id="sr-announcer" class="sr-only" role="status" aria-live="polite"></div>
+<div id="app">
+  <!-- Sidebar -->
+  <aside id="sidebar" aria-label="Sessions and project">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4.5 7 8l-3 3.5"/><path d="M8.5 11.5H12"/></svg></span>
+      <div class="brand-text">
+        <h1 class="brand-name">Better OpenCode</h1>
+        <span data-i18n="brandSub">name undecided · MVP</span>
+      </div>
+    </div>
+    <button id="new-session" class="btn btn-primary btn-block" title="New session (Ctrl+N)"><span data-i18n="newSession">+ New session</span> <kbd>Ctrl+N</kbd></button>
+    <button id="new-worktree-session" class="btn btn-block"
+      title="New session in an isolated git worktree: a fresh boc/&lt;name&gt; branch and sibling checkout, so parallel sessions on this repo cannot stomp each other's files. Uncommitted changes in the main checkout are not carried over." data-i18n="newWorktree">⎇ New worktree session</button>
+    <div class="project-box">
+      <div class="sidebar-label" data-i18n="projectFolder">Project folder</div>
+      <div class="project-row">
+        <span id="project-path" class="project-path" dir="ltr" title="">—</span>
+        <button id="pick-project" class="btn btn-small" data-i18n="change">Change…</button>
+      </div>
+      <span id="project-note" class="muted small"></span>
+    </div>
+    <input id="session-search" type="search" placeholder="Search sessions… (Ctrl+O)"
+      aria-label="Search sessions and messages" data-i18n-attr="placeholder:searchSessionsPh;aria-label:searchSessionsLabel" title="Full-text search over session titles and message bodies. Terms are ANDed; &quot;quoted phrases&quot; stay together." />
+    <div id="session-search-results" hidden aria-label="Search results"></div>
+    <nav class="sidebar-nav" aria-label="Quick actions">
+      <button type="button" id="sidebar-search-btn" class="sidebar-nav-item"><span data-i18n="searchNav">Search</span> <kbd>Ctrl+O</kbd></button>
+      <button type="button" id="sidebar-settings-btn" class="sidebar-nav-item"><span data-i18n="settings">Settings</span> <kbd>Ctrl+,</kbd></button>
+    </nav>
+    <div class="sidebar-label" data-i18n="sessions">Sessions</div>
+    <nav id="session-list" aria-label="Sessions" data-i18n-attr="aria-label:sessions"></nav>
+    <div class="worktree-box" id="worktree-box">
+      <div class="sidebar-label"><span data-i18n="gitWorktrees">Git worktrees</span> <span id="worktree-repo" class="worktree-repo" dir="ltr"></span></div>
+      <div id="worktree-list" aria-label="Git worktrees"></div>
+      <form id="worktree-create-form" hidden>
+        <input id="worktree-name" type="text" maxlength="80" autocomplete="off"
+          placeholder="Name — becomes branch boc/…" aria-label="Worktree session name" data-i18n-attr="placeholder:worktreeNamePh;aria-label:worktreeNameLabel" />
+        <input id="worktree-base" type="text" maxlength="120" autocomplete="off" spellcheck="false"
+          placeholder="Base ref (default HEAD)" aria-label="Base ref" data-i18n-attr="placeholder:baseRefPh;aria-label:baseRefLabel" />
+        <div class="worktree-create-row">
+          <button type="submit" class="btn btn-small btn-primary" id="worktree-create" data-i18n="createOpen">Create + open</button>
+          <button type="button" class="btn btn-small" id="worktree-create-cancel" data-i18n="cancel">Cancel</button>
+        </div>
+        <p class="muted small">Creates branch <code>boc/&lt;name&gt;</code> and a sibling checkout
+        (<code>&lt;repo&gt;.boc-worktrees/&lt;name&gt;</code>), then opens a session there.
+        It starts at the committed base — uncommitted changes in the main checkout are
+        <strong>not</strong> carried over.</p>
+      </form>
+      <span id="worktree-note" class="muted small" role="status"></span>
+    </div>
+    <div class="sidebar-foot">
+      <span id="mode-badge" class="badge badge-demo" hidden data-i18n="demoBadge">DEMO — mock data, no backend</span>
+      <span class="muted small" data-i18n="sessionsStored">Sessions are stored locally (SQLite in the core).</span>
+    </div>
+  </aside>
+
+  <!-- Main column -->
+  <main id="main" aria-label="Better OpenCode">
+    <header id="topbar">
+      <button id="toggle-sidebar" class="btn btn-icon" aria-label="Toggle sidebar" aria-pressed="true" title="Toggle sidebar (Ctrl+B)" data-i18n-attr="aria-label:toggleSidebar;title:toggleSidebar"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="11" rx="2"/><path d="M6 2.5v11"/></svg></button>
+      <span id="topbar-demo" class="badge badge-demo" hidden>DEMO</span>
+      <div class="spacer"></div>
+      <button id="toggle-tasks" class="btn" aria-pressed="true"
+        title="Task list the agent maintains with todo_write (persisted per session)"><span data-i18n="tasks">Tasks</span> <span id="tasks-count" class="badge badge-tool" hidden></span></button>
+      <button id="undo-edit" class="btn" disabled
+        title="Undo the agent's last file edit (write_file/edit_file/apply_patch only — shell changes are not captured; snapshots live in memory for this app run)" data-i18n="undo">Undo</button>
+      <button id="redo-edit" class="btn" hidden
+        title="Re-apply the most recently undone edit" data-i18n="redo">Redo</button>
+      <button id="open-usage" class="btn" title="Provider-reported token usage and estimated cost (cost only where pricing is known)" data-i18n="usage">Usage</button>
+      <button id="open-mcp" class="btn" data-i18n="mcpServers">MCP servers</button>
+      <button id="toggle-diff" class="btn" aria-pressed="false" data-i18n="diff">Diff</button>
+      <button id="toggle-terminal" class="btn" aria-pressed="false" data-i18n="terminal">Terminal</button>
+      <button id="export-session" class="btn" title="Export this session as Markdown via a native save dialog (/export json for the restorable JSON, /export --sanitize for a redacted export)" data-i18n="exportMd">Export .md</button>
+      <button id="open-palette" class="btn" title="Command palette (Ctrl+P)" data-i18n="commands">Commands</button>
+      <button id="open-settings" class="btn" title="Settings (Ctrl+,)" data-i18n="settings">Settings</button>
+    </header>
+
+    <div id="demo-banner" hidden>
+      <strong data-i18n="demoBannerStrong">Demo mode.</strong>
+      <span data-i18n="demoBannerText">Mock sessions, models and tool output — nothing here runs or connects. Open the desktop app for the real backend.</span>
+    </div>
+
+    <div id="content">
+      <section id="chat-pane" aria-label="Chat" data-i18n-attr="aria-label:chat">
+        <div id="messages-wrap">
+          <div id="messages" role="log" aria-live="off" aria-label="Conversation" data-i18n-attr="aria-label:conversation"></div>
+          <button type="button" id="jump-latest" hidden
+            title="Jump to the latest message. In smart follow mode (the default) scrolling up to read is never overridden while a turn runs — new activity below is announced here instead; /follow always locks on, /follow never never scrolls."
+            data-i18n-attr="title:jumpLatestTitle">▼ Latest</button>
+        </div>
+        <section id="child-session-bar" aria-label="Subagent child sessions" hidden
+          data-i18n-attr="aria-label:childSessionsLabel"></section>
+        <section id="todo-panel" aria-label="Task list" hidden data-i18n-attr="aria-label:taskList">
+          <div class="todo-head">
+            <strong data-i18n="tasks">Tasks</strong>
+            <span id="todo-progress" class="muted small"></span>
+            <span id="todo-demo" class="badge badge-demo" hidden>DEMO</span>
+            <div class="spacer"></div>
+            <span class="muted small" title="The agent maintains this list with the todo_write tool; it is saved with the session" data-i18n="agentMaintained">agent-maintained · saved with session</span>
+            <button id="todo-collapse" class="btn btn-ghost" aria-expanded="true"
+              aria-label="Collapse task list" title="Collapse task list" data-i18n-attr="aria-label:collapseTasks;title:collapseTasks">▾</button>
+          </div>
+          <ul id="todo-list"></ul>
+        </section>
+        <div id="activity" role="status" hidden>
+          <span class="spinner" aria-hidden="true"></span>
+          <span id="activity-text">Working…</span>
+        </div>
+        <div id="find-bar" hidden role="search" aria-label="Find in this session"
+          data-i18n-attr="aria-label:findInSessionLabel">
+          <input id="find-input" type="search" dir="auto"
+            placeholder="Find in this session…"
+            aria-label="Find in this session"
+            data-i18n-attr="placeholder:findInSessionPh;aria-label:findInSessionLabel"
+            title="Literal, case-insensitive search of this session's rendered transcript — messages, reasoning and tool arguments/output. Ctrl+Shift+F searches every session." />
+          <span id="find-count" class="muted small" role="status"></span>
+          <button type="button" id="find-prev" class="btn btn-small"
+            aria-label="Previous match" title="Previous match (Shift+Enter)"
+            data-i18n-attr="aria-label:findPrev">↑</button>
+          <button type="button" id="find-next" class="btn btn-small"
+            aria-label="Next match" title="Next match (Enter)"
+            data-i18n-attr="aria-label:findNext">↓</button>
+          <button type="button" id="find-close" class="btn btn-ghost"
+            aria-label="Close find" title="Close find (Esc)"
+            data-i18n-attr="aria-label:findClose">×</button>
+        </div>
+        <form id="composer">
+          <div class="composer-box">
+            <div id="mention-menu" role="listbox" aria-label="Project files" hidden data-i18n-attr="aria-label:mentionLabel"></div>
+            <div id="slash-menu" role="listbox" aria-label="Commands" hidden data-i18n-attr="aria-label:slashLabel"></div>
+            <div id="queue-panel" hidden aria-label="Queued prompts" data-i18n-attr="aria-label:queuedPrompts">
+              <div class="queue-head">
+                <strong id="queue-title" data-i18n="queuedPrompts">Queued prompts</strong>
+                <span class="muted small" id="queue-note"></span>
+                <span class="spacer"></span>
+                <button type="button" id="queue-resume" class="btn btn-small" hidden
+                  title="Send the next queued prompt now">Send next now</button>
+                <button type="button" id="queue-clear" class="btn btn-small"
+                  title="Remove every queued prompt (↑ history can still recall them)">Clear</button>
+              </div>
+              <ol id="queue-list"></ol>
+            </div>
+            <div id="attachment-strip" hidden aria-label="Attached images" data-i18n-attr="aria-label:attachedImages"></div>
+            <textarea id="composer-input" rows="2"
+              placeholder="Ask anything…  (@file · /commands · !shell)"
+              aria-label="Message the agent" aria-haspopup="listbox" aria-expanded="false" aria-controls="mention-menu" dir="auto"></textarea>
+            <div class="composer-footer">
+      <label class="model-picker">
+        <span class="sr-only" data-i18n="model">Model</span>
+        <select id="model-select" dir="ltr" aria-label="Model" title="Model (Ctrl+K)" data-i18n-attr="aria-label:model"></select>
+      </label>
+      <span id="model-free-badge" class="badge badge-free" hidden>free</span>
+      <span id="model-context" class="muted small"></span>
+      <label class="reasoning-picker">
+        <span class="muted small" data-i18n="reasoning">Reasoning</span>
+        <select id="reasoning-effort-select" dir="ltr" aria-label="Reasoning effort"
+          title="Reasoning effort for the next turn (/variant [status|level|default], works mid-turn): Default sends no UI choice, so config.json reasoning_effort or the provider default applies. A level overrides config for turns from this app and is remembered here. Experiential Labs variants are low/high/max only — minimal/medium are disabled for it and never mapped to another level. A non-reasoning model may ignore or reject the field."
+          data-i18n-attr="aria-label:reasoningEffort;title:reasoningTitle">
+          <option value="">Default (config)</option>
+          <option value="minimal">minimal</option>
+          <option value="low">low</option>
+          <option value="medium">medium</option>
+          <option value="high">high</option>
+          <option value="max">max</option>
+        </select>
+      </label>
+      <div class="mode-toggle" role="group" aria-label="Agent mode" data-i18n-attr="aria-label:agentMode">
+        <button id="mode-plan" type="button" aria-pressed="false"
+          title="Plan mode: read-only tools only — the agent investigates and proposes a plan, it cannot edit files or run commands (Shift+Tab in the composer)" data-i18n="plan" data-i18n-attr="title:planTitle">Plan</button>
+        <button id="mode-build" type="button" aria-pressed="true"
+          title="Build mode: full toolset, gated by permission prompts (Shift+Tab in the composer)" data-i18n="build" data-i18n-attr="title:buildTitle">Build</button>
+      </div>
+      <span id="mode-note" class="muted small" hidden title="Plan mode: no edits, no shell commands, no MCP tools" data-i18n="readOnly" data-i18n-attr="title:readOnlyTitle">read-only</span>
+      <label class="agent-picker">
+        <span class="muted small" data-i18n="agent">Agent</span>
+        <span id="agent-color-dot" class="agent-color-dot" hidden aria-hidden="true"></span>
+        <select id="agent-select" dir="ltr" aria-label="Custom agent" data-i18n-attr="aria-label:agent;title:agentTitle"
+          title="Custom agent for the next turn (Markdown or JSON: .opencode/agents, .boc/agents, opencode.json, config agents/, ~/.config/opencode): its prompt, steps, temperature/top_p, permission and tools maps apply; the Plan/Build toggle still decides read-only vs full tools, and the model picker wins over the agent's model: (choosing an agent switches the picker visibly when its model is listed). Default = no custom agent.">
+          <option value="">Default</option>
+        </select>
+      </label>
+              <button type="button" id="attach-image" class="btn btn-small"
+                title="Attach images for a vision-capable model (PNG/JPEG/GIF/WebP, max 4, 5 MiB each; /attach too). Paste or drag-and-drop works too. A text-only model will reject them." data-i18n="attachImage">Attach image</button>
+              <input type="file" id="attach-image-input" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden />
+              <button type="button" id="voice-input" class="btn btn-small"
+                title="Voice input is a stub: no microphone is accessed, nothing is recorded or transcribed yet" data-i18n="voiceInput" data-i18n-attr="title:voiceTitle">Voice (stub)</button>
+              <span class="badge" id="history-indicator" hidden></span>
+              <span class="spacer"></span>
+              <button type="button" id="stop-btn" class="btn btn-danger" hidden
+                title="Stop the running turn (Esc). The in-flight call is dropped; completed tool effects are not rolled back and your prompt stays saved." data-i18n="stop" data-i18n-attr="title:stopTitle">Stop</button>
+              <button type="submit" id="send-btn" class="btn btn-primary" data-i18n="send">Send</button>
+            </div>
+            <div class="composer-row">
+              <span class="muted small" id="composer-hint" data-i18n="composerHint">Enter send · Shift+Enter new line · @file · /commands · !shell · Shift+Tab Plan/Build · ↑ history · Ctrl+P palette</span>
+            </div>
+          </div>
+        </form>
+      </section>
+
+      <aside id="diff-pane" aria-label="Diff" hidden data-i18n-attr="aria-label:diff">
+        <div class="pane-head">
+          <strong data-i18n="changes">Changes</strong>
+          <span id="diff-stats" class="diff-stats"></span>
+          <div class="spacer"></div>
+          <button id="diff-wrap" class="btn btn-small" aria-pressed="false" title="Toggle line wrap (Alt+Z, /wrap)" data-i18n="wrap">Wrap</button>
+          <button id="diff-copy" class="btn btn-small" data-i18n="copyDiff">Copy diff</button>
+          <button id="close-diff" class="btn btn-ghost" aria-label="Close diff pane" data-i18n-attr="aria-label:closeDiff">×</button>
+        </div>
+        <div id="diff-review" hidden aria-label="Review latest edit hunk by hunk" data-i18n-attr="aria-label:reviewHunk"></div>
+        <div id="diff-files" class="diff-files"></div>
+        <div id="diff-body" class="diff-body" dir="ltr"><p class="muted pad">No changes yet. Edits the agent proposes will appear here as a unified diff.</p></div>
+      </aside>
+    </div>
+
+    <section id="terminal-panel" aria-label="Terminal" hidden data-i18n-attr="aria-label:terminal">
+      <div id="terminal-resize" title="Drag to resize terminal" aria-hidden="true"></div>
+      <div class="pane-head">
+        <strong data-i18n="terminal">Terminal</strong>
+        <div id="terminal-tabs" role="tablist" aria-label="Terminal tabs" data-i18n-attr="aria-label:terminalTabs"></div>
+        <button id="terminal-new" class="btn btn-small" title="New terminal tab (Ctrl+Shift+`)" data-i18n="newTab">+ Tab</button>
+        <span id="terminal-status" class="badge" data-i18n="notStarted">not started</span>
+        <span class="muted small" id="terminal-note"></span>
+        <div class="spacer"></div>
+        <button id="terminal-clear" class="btn btn-small" data-i18n="clear">Clear</button>
+        <button id="close-terminal" class="btn btn-ghost" aria-label="Close terminal panel" data-i18n-attr="aria-label:closeTerminal">×</button>
+      </div>
+      <div id="terminal-outputs" dir="ltr"></div>
+      <form id="terminal-form">
+        <span class="prompt" aria-hidden="true">$</span>
+        <input id="terminal-input" type="text" autocomplete="off" spellcheck="false"
+               placeholder="Type a command and press Enter  (Up/Down for this tab's history · Ctrl+L clears)" aria-label="Terminal command" dir="ltr" data-i18n-attr="placeholder:terminalCmdPh;aria-label:terminalCmdLabel" />
+      </form>
+    </section>
+  </main>
+</div>
+
+<!-- MCP catalog modal -->
+<div class="modal-backdrop" id="mcp-modal" hidden>
+  <div class="modal modal-wide" role="dialog" aria-modal="true" aria-labelledby="mcp-title">
+    <div class="pane-head">
+      <h2 id="mcp-title" class="modal-title" data-i18n="mcpServers">MCP servers</h2>
+      <span id="mcp-summary" class="muted small"></span>
+      <div class="spacer"></div>
+      <input id="mcp-search" type="search" placeholder="Filter servers…" aria-label="Filter MCP servers" data-i18n-attr="placeholder:mcpFilterPh;aria-label:mcpFilterLabel" />
+      <button class="btn btn-ghost" data-close="mcp-modal" aria-label="Close" data-i18n-attr="aria-label:close">×</button>
+    </div>
+    <p class="modal-sub muted small" data-i18n="mcpSub">One click to connect — local servers start in place, OAuth servers sign in in your browser and store tokens in the OS keyring. No JSON editing, no tokens to paste. A connected server's tools are exposed to the agent (namespaced, and each call asks permission first); a server that is only signed in exposes nothing until it connects.</p>
+    <div id="mcp-demo-note" class="demo-note" hidden data-i18n="mcpDemoNote">DEMO: connect actions are simulated and connect nothing.</div>
+    <div id="mcp-grid" class="mcp-grid"></div>
+  </div>
+</div>
+
+<!-- Models.dev catalog modal (round 268): opening fetches
+     nothing; the Fetch button is the explicit request. -->
+<div class="modal-backdrop" id="catalog-modal" hidden>
+  <div class="modal modal-wide" role="dialog" aria-modal="true" aria-labelledby="catalog-title">
+    <div class="pane-head">
+      <h2 id="catalog-title" class="modal-title" data-i18n="catalogTitle">Models.dev catalog</h2>
+      <span id="catalog-summary" class="muted small" role="status"></span>
+      <div class="spacer"></div>
+      <button class="btn btn-ghost" data-close="catalog-modal" aria-label="Close" data-i18n-attr="aria-label:close">×</button>
+    </div>
+    <p class="modal-sub muted small" data-i18n="catalogSub">Read-only discovery of the public Models.dev provider catalog. Nothing is fetched until you press Fetch catalog — that request sends no API key and no config, and installs and configures nothing. A catalog entry can chat only after its provider is configured here (Settings or config.json); “$0 in catalog” means the catalog prices input and output at $0 per million, which a provider promo or limit can still override.</p>
+    <div id="catalog-demo-note" class="demo-note" hidden data-i18n="catalogDemoNote">DEMO: mock catalog — Fetch contacts nothing and configures nothing.</div>
+    <div class="catalog-controls">
+      <input id="catalog-search" type="search" dir="ltr" placeholder="Search provider or model… (typing fetches nothing)" aria-label="Search the Models.dev catalog" data-i18n-attr="placeholder:catalogSearchPh;aria-label:catalogSearchLabel" />
+      <label class="catalog-free"><input id="catalog-free" type="checkbox" /> <span data-i18n="catalogFreeOnly">$0 in catalog only</span></label>
+      <button class="btn btn-primary" id="catalog-fetch" type="button" data-i18n="catalogFetch">Fetch catalog</button>
+    </div>
+    <div id="catalog-grid" class="mcp-grid"></div>
+  </div>
+</div>
+
+<!-- Settings modal -->
+<div class="modal-backdrop" id="settings-modal" hidden>
+  <div class="modal modal-settings" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+    <div class="pane-head">
+      <h2 id="settings-title" class="modal-title" data-i18n="settings">Settings</h2>
+      <div class="spacer"></div>
+      <button class="btn btn-ghost" data-close="settings-modal" aria-label="Close" data-i18n-attr="aria-label:close">×</button>
+    </div>
+    <div class="settings-layout">
+    <nav class="settings-nav" aria-label="Settings sections" data-i18n-attr="aria-label:settingsNavLabel">
+      <button type="button" class="settings-nav-item" data-settings-nav="appearance-heading" aria-current="true" data-i18n="appearance">Appearance</button>
+      <button type="button" class="settings-nav-item" data-settings-nav="language-heading" data-i18n="language">Language</button>
+      <button type="button" class="settings-nav-item" data-settings-nav="setup-wizard-heading" data-i18n="setupWizard">Setup wizard</button>
+      <button type="button" class="settings-nav-item" data-settings-nav="api-keys-heading" data-i18n="apiKeys">API keys</button>
+      <button type="button" class="settings-nav-item" data-settings-nav="custom-provider-heading" data-i18n="customProvider">Custom provider endpoint</button>
+      <button type="button" class="settings-nav-item" data-settings-nav="project-context-heading" data-i18n="projectContextShort">Project context</button>
+      <button type="button" class="settings-nav-item" data-settings-nav="custom-commands-heading" data-i18n="customCommands">Custom commands</button>
+      <button type="button" class="settings-nav-item" data-settings-nav="permission-rules-heading" data-i18n="permissionRules">Permission rules</button>
+      <button type="button" class="settings-nav-item" data-settings-nav="desktop-heading" data-i18n="desktopShort">Desktop</button>
+      <button type="button" class="settings-nav-item" data-settings-nav="updates-heading" data-i18n="updates">Updates</button>
+      <button type="button" class="settings-nav-item" data-settings-nav="shortcuts-heading" data-i18n="shortcuts">Keyboard shortcuts</button>
+    </nav>
+    <div class="modal-body">
+      <h3 id="appearance-heading" data-i18n="appearance">Appearance</h3>
+      <p class="muted small" data-i18n="themeNote">Theme preference is stored locally (like the model id — never a
+      secret). “System” follows your OS light/dark setting, including when it changes.</p>
+      <div class="theme-toggle" role="group" aria-label="Theme" data-i18n-attr="aria-label:themeGroup">
+        <button type="button" data-theme-pref="system" aria-pressed="true" data-i18n="themeSystem">System</button>
+        <button type="button" data-theme-pref="light" aria-pressed="false" data-i18n="themeLight">Light</button>
+        <button type="button" data-theme-pref="dark" aria-pressed="false" data-i18n="themeDark">Dark</button>
+      </div>
+      <p class="muted small" data-i18n="zoomNote">Zoom scales the whole window (75–200%) and is stored locally like the theme. Ctrl/Cmd+= and Ctrl/Cmd+- step by 10 points; Ctrl/Cmd+0 or /zoom reset returns to 100%.</p>
+      <div class="theme-toggle zoom-toggle" role="group" aria-label="Interface zoom" data-i18n-attr="aria-label:zoomGroup">
+        <button type="button" data-zoom-action="out" aria-label="Zoom out" data-i18n-attr="aria-label:zoomOut">−</button>
+        <span class="zoom-value" data-zoom-value aria-live="polite">100%</span>
+        <button type="button" data-zoom-action="in" aria-label="Zoom in" data-i18n-attr="aria-label:zoomIn">+</button>
+        <button type="button" data-zoom-action="reset" data-i18n="zoomReset">Reset</button>
+      </div>
+      <p class="muted small"><kbd>/zoom [status|in|out|reset|&lt;percent&gt;]</kbd> in the composer does the same: bare or <kbd>status</kbd> only reports the current size, <kbd>in</kbd>/<kbd>out</kbd> step by 10 points, a whole percent from 75 to 200 sets it exactly, and every verb works mid-turn and beside a waiting permission prompt without answering it. Display only — nothing is sent to a model or stored in a session; a custom Markdown <kbd>/zoom</kbd> still wins.</p>
+      <p class="muted small" data-i18n="wrapNote">Line wrap makes long lines in code blocks, the diff pane and hunk review wrap instead of scrolling sideways. It is stored locally like the theme; Alt+Z or /wrap toggle flips it. Terminal and tool-card output already wrap either way.</p>
+      <div class="theme-toggle" role="group" aria-label="Line wrap" data-i18n-attr="aria-label:wrapGroup">
+        <button type="button" data-wrap-pref="off" aria-pressed="true" data-i18n="wrapOff">Off</button>
+        <button type="button" data-wrap-pref="on" aria-pressed="false" data-i18n="wrapOn">On</button>
+      </div>
+      <p class="muted small"><kbd>/wrap [status|on|off|toggle]</kbd> in the composer does the same: bare or <kbd>status</kbd> only reports the current setting, and every verb works mid-turn and beside a waiting permission prompt without answering it. Display only — the text, what Copy copies and what is sent to a model are unchanged; a custom Markdown <kbd>/wrap</kbd> still wins.</p>
+      <p class="muted small" data-i18n="followNote">Follow streaming output decides whether the transcript scrolls as a reply streams: Smart follows only near the bottom (the default), Always scrolls to every update, Never never scrolls and the New activity pill announces instead. Stored locally like the theme.</p>
+      <div class="theme-toggle" role="group" aria-label="Follow streaming output" data-i18n-attr="aria-label:followGroup">
+        <button type="button" data-follow-pref="smart" aria-pressed="true" data-i18n="followSmart">Smart</button>
+        <button type="button" data-follow-pref="always" aria-pressed="false" data-i18n="followAlways">Always</button>
+        <button type="button" data-follow-pref="never" aria-pressed="false" data-i18n="followNever">Never</button>
+      </div>
+      <p class="muted small"><kbd>/follow [status|smart|always|never]</kbd> in the composer does the same: bare or <kbd>status</kbd> only reports the current mode, choosing Always jumps to the latest at once, and every verb works mid-turn and beside a waiting permission prompt without answering it. Display only — your own prompt, opening a session and the Latest pill still jump in every mode, and terminal output keeps its own scrolling; a custom Markdown <kbd>/follow</kbd> still wins.</p>
+      <p class="muted small" data-i18n="densityNote">Interface density respaces the sidebar, transcript, bubbles, tool heads and composer: Compact fits more on screen, Comfortable is the default spacing, Spacious gives the text more air. Font sizes never move — zoom scales those. Stored locally like the theme.</p>
+      <div class="theme-toggle" role="group" aria-label="Interface density" data-i18n-attr="aria-label:densityGroup">
+        <button type="button" data-density-pref="compact" aria-pressed="false" data-i18n="densityCompact">Compact</button>
+        <button type="button" data-density-pref="comfortable" aria-pressed="true" data-i18n="densityComfortable">Comfortable</button>
+        <button type="button" data-density-pref="spacious" aria-pressed="false" data-i18n="densitySpacious">Spacious</button>
+      </div>
+      <p class="muted small"><kbd>/density [status|compact|comfortable|spacious|toggle]</kbd> in the composer does the same: bare or <kbd>status</kbd> only reports the current spacing, <kbd>toggle</kbd> cycles compact, comfortable, spacious, and every verb works mid-turn and beside a waiting permission prompt without answering it. Display only — font sizes, line heights and terminal/diff spacing are unchanged; a custom Markdown <kbd>/density</kbd> still wins.</p>
+      <p class="muted small" data-i18n="widthNote">Transcript width sets the centred reading column (messages, tool cards and the composer): Narrow is 640px, Standard is the default 820px, Wide is 1100px, Full uses the whole pane. Sidebar, diff and terminal keep their own widths. Stored locally like the theme.</p>
+      <div class="theme-toggle" role="group" aria-label="Transcript width" data-i18n-attr="aria-label:widthGroup">
+        <button type="button" data-width-pref="narrow" aria-pressed="false" data-i18n="widthNarrow">Narrow</button>
+        <button type="button" data-width-pref="standard" aria-pressed="true" data-i18n="widthStandard">Standard</button>
+        <button type="button" data-width-pref="wide" aria-pressed="false" data-i18n="widthWide">Wide</button>
+        <button type="button" data-width-pref="full" aria-pressed="false" data-i18n="widthFull">Full</button>
+      </div>
+      <p class="muted small"><kbd>/width [status|narrow|standard|wide|full|toggle]</kbd> in the composer does the same: bare or <kbd>status</kbd> only reports the current column, <kbd>toggle</kbd> cycles narrow, standard, wide, full, and every verb works mid-turn and beside a waiting permission prompt without answering it. Display only — font sizes and spacing are unchanged, and the sidebar, diff pane, terminal and dialogs keep their own widths; a custom Markdown <kbd>/width</kbd> still wins.</p>
+      <p class="muted small" data-i18n="motionNote">Motion decides whether the interface animates: System (the default) follows your OS prefers-reduced-motion setting, Reduced turns animations, transitions, smooth scrolling and the typewriter reveal off in this app, Full keeps them on in this app even if the OS asks to reduce. Live replies still arrive as sent. Stored locally like the theme.</p>
+      <div class="theme-toggle" role="group" aria-label="Motion" data-i18n-attr="aria-label:motionGroup">
+        <button type="button" data-motion-pref="system" aria-pressed="true" data-i18n="motionSystem">System</button>
+        <button type="button" data-motion-pref="reduced" aria-pressed="false" data-i18n="motionReduced">Reduced</button>
+        <button type="button" data-motion-pref="full" aria-pressed="false" data-i18n="motionFull">Full</button>
+      </div>
+      <p class="muted small"><kbd>/motion [status|system|reduced|full|toggle]</kbd> in the composer does the same: bare or <kbd>status</kbd> only reports the current setting (and what the OS asks), <kbd>toggle</kbd> cycles system, reduced, full, and every verb works mid-turn and beside a waiting permission prompt without answering it. Display only — live token deltas still arrive as sent, the <kbd>/follow</kbd> scrolling decision is unchanged, and terminal and diff gain no animation either way; a custom Markdown <kbd>/motion</kbd> still wins.</p>
+      <p class="muted small" data-i18n="contrastNote">Contrast decides how strong the palette is: System (the default) follows your OS prefers-contrast setting, Standard keeps the usual palette even if the OS asks for more, High strengthens text, borders and the focus outline in this app in both themes. Font sizes and layout never move. Stored locally like the theme.</p>
+      <div class="theme-toggle" role="group" aria-label="Contrast" data-i18n-attr="aria-label:contrastGroup">
+        <button type="button" data-contrast-pref="system" aria-pressed="true" data-i18n="contrastSystem">System</button>
+        <button type="button" data-contrast-pref="standard" aria-pressed="false" data-i18n="contrastStandard">Standard</button>
+        <button type="button" data-contrast-pref="high" aria-pressed="false" data-i18n="contrastHigh">High</button>
+      </div>
+      <p class="muted small" data-i18n="sendKeyNote">Send key decides which key sends a prompt from the composer: Enter (the default) sends and Shift+Enter adds a new line, Ctrl+Enter makes Enter a new line and only Ctrl/Cmd+Enter sends — so a stray Enter cannot send a half-written prompt. The Send button works the same either way; the terminal, find bar and palette keep their own Enter. Stored locally like the theme.</p>
+      <div class="theme-toggle" role="group" aria-label="Send key" data-i18n-attr="aria-label:sendKeyGroup">
+        <button type="button" data-sendkey-pref="enter" aria-pressed="true" data-i18n="sendKeyEnter">Enter</button>
+        <button type="button" data-sendkey-pref="ctrl-enter" aria-pressed="false" data-i18n="sendKeyCtrlEnter">Ctrl+Enter</button>
+      </div>
+      <p class="muted small"><kbd>/sendkey [status|enter|ctrl-enter|toggle]</kbd> in the composer does the same: bare or <kbd>status</kbd> only reports the current setting, <kbd>toggle</kbd> flips it, and every verb works mid-turn and beside a waiting permission prompt without answering it. Composer only — an open slash or @mention menu still takes Enter/Tab to pick (picking fills the composer, it never sends), an Enter confirming an IME composition candidate neither sends nor picks, and Enter in the terminal, find bar, palette and dialogs is unchanged; a custom Markdown <kbd>/sendkey</kbd> still wins.</p>
+      <p class="muted small" data-i18n="lineNumbersNote">Line numbers decide whether code blocks in the transcript show a number gutter: Off (the default) shows none, exactly as before, On numbers each line so a line the agent names can be found without counting. The numbers are chrome only — Copy, selection and find-in-session never include them, and the diff pane keeps its own numbers either way. Stored locally like the theme.</p>
+      <div class="theme-toggle" role="group" aria-label="Line numbers" data-i18n-attr="aria-label:lineNumbersGroup">
+        <button type="button" data-linenumbers-pref="on" aria-pressed="false" data-i18n="lineNumbersOn">On</button>
+        <button type="button" data-linenumbers-pref="off" aria-pressed="true" data-i18n="lineNumbersOff">Off</button>
+      </div>
+      <p class="muted small"><kbd>/linenumbers [status|on|off|toggle]</kbd> in the composer does the same: bare or <kbd>status</kbd> only reports the current setting, <kbd>toggle</kbd> flips it, and every verb works mid-turn and beside a waiting permission prompt without answering it. Display only — transcript code blocks only: the diff pane and hunk review keep their own old/new numbers either way, tool-card output and the terminal gain none, and with <kbd>/wrap</kbd> on a wrapped line takes extra rows so later numbers count logical lines rather than aligning row for row; a custom Markdown <kbd>/linenumbers</kbd> still wins.</p>
+      <p class="muted small" data-i18n="tabSizeNote">Tab size decides how many columns a tab character spans in code: 8 (the default) is the usual browser width, exactly as before, 4 or 2 makes tab-indented code (Go, Makefiles) narrower in code blocks, the diff pane, tool-card and terminal output and the composer. Display only — the tab characters themselves never change, so Copy and files keep real tabs. Stored locally like the theme.</p>
+      <div class="theme-toggle" role="group" aria-label="Tab size" data-i18n-attr="aria-label:tabSizeGroup">
+        <button type="button" data-tabsize-pref="2" aria-pressed="false">2</button>
+        <button type="button" data-tabsize-pref="4" aria-pressed="false">4</button>
+        <button type="button" data-tabsize-pref="8" aria-pressed="true">8</button>
+      </div>
+      <p class="muted small"><kbd>/tabsize [status|2|4|8|toggle]</kbd> in the composer does the same: bare or <kbd>status</kbd> only reports the current width, <kbd>toggle</kbd> cycles 2, 4, 8, and every verb works mid-turn and beside a waiting permission prompt without answering it. Display only — a tab still aligns to the next tab stop, so one after text spans fewer columns than the full size, and the tab characters in the text, Copy, exports and files are never rewritten; a custom Markdown <kbd>/tabsize</kbd> still wins.</p>
+      <p class="muted small" data-i18n="spellcheckNote">Composer spellcheck decides whether the message box asks the platform to check your typing: System (the default) sets no attribute, exactly as before, so the platform decides; On forces checking for prose; Off stops squiggles under identifiers, paths and flags. Composer only — the terminal, find bar, palette and key fields keep their own setting. The dictionary and language are the platform's; nothing is corrected for you. Stored locally like the theme.</p>
+      <div class="theme-toggle" role="group" aria-label="Composer spellcheck" data-i18n-attr="aria-label:spellcheckGroup">
+        <button type="button" data-spellcheck-pref="system" aria-pressed="true" data-i18n="spellcheckSystem">System</button>
+        <button type="button" data-spellcheck-pref="on" aria-pressed="false" data-i18n="spellcheckOn">On</button>
+        <button type="button" data-spellcheck-pref="off" aria-pressed="false" data-i18n="spellcheckOff">Off</button>
+      </div>
+      <p class="muted small"><kbd>/spellcheck [status|system|on|off|toggle]</kbd> in the composer does the same: bare or <kbd>status</kbd> only reports the current setting, <kbd>toggle</kbd> cycles system, on, off, and every verb works mid-turn and beside a waiting permission prompt without answering it. Composer only — this sets the attribute and nothing more: the dictionary, language and squiggle rendering are the platform's, the text typed and sent is never corrected or changed, and when a platform rechecks text already typed is its business; a custom Markdown <kbd>/spellcheck</kbd> still wins.</p>
+      <p class="muted small" data-i18n="autocorrectNote">Composer autocorrect decides whether the message box asks the platform to correct and capitalise your typing as you go: System (the default) sets no attribute, exactly as before, so the platform decides; On asks for correction and sentence capitalisation for prose; Off asks it to leave identifiers, paths and flags exactly as typed. Composer only — the terminal, find bar, palette and key fields are unchanged, and spellcheck is separate. Some platforms ignore these attributes entirely; this app itself never rewrites text. Stored locally like the theme.</p>
+      <div class="theme-toggle" role="group" aria-label="Composer autocorrect" data-i18n-attr="aria-label:autocorrectGroup">
+        <button type="button" data-autocorrect-pref="system" aria-pressed="true" data-i18n="autocorrectSystem">System</button>
+        <button type="button" data-autocorrect-pref="on" aria-pressed="false" data-i18n="autocorrectOn">On</button>
+        <button type="button" data-autocorrect-pref="off" aria-pressed="false" data-i18n="autocorrectOff">Off</button>
+      </div>
+      <p class="muted small"><kbd>/autocorrect [status|system|on|off|toggle]</kbd> in the composer does the same: bare or <kbd>status</kbd> only reports the current setting, <kbd>toggle</kbd> cycles system, on, off, and every verb works mid-turn and beside a waiting permission prompt without answering it. Composer only — this sets the <kbd>autocorrect</kbd> and <kbd>autocapitalize</kbd> attributes and nothing more: <kbd>autocorrect</kbd> is non-standard and some engines and desktop keyboards ignore it and correct nothing either way, changing the setting never undoes a correction already made, and text already typed or sent is untouched; a custom Markdown <kbd>/autocorrect</kbd> still wins.</p>
+      <p class="muted small" data-i18n="autocompleteNote">Composer autocomplete decides whether the message box asks the platform to allow form-history suggestions for a prompt: System (the default) sets no attribute, exactly as before, so the platform decides; On asks it to allow suggestions; Off asks it not to offer or remember them, for prompts holding a secret or a private instruction. Composer only — the terminal, find bar, palette and key fields keep their own setting, and this app's own slash-command and @file menus are separate. Some platforms ignore this attribute on a message box entirely, and changing it never deletes history already saved. Stored locally like the theme.</p>
+      <div class="theme-toggle" role="group" aria-label="Composer autocomplete" data-i18n-attr="aria-label:autocompleteGroup">
+        <button type="button" data-autocomplete-pref="system" aria-pressed="true" data-i18n="autocompleteSystem">System</button>
+        <button type="button" data-autocomplete-pref="on" aria-pressed="false" data-i18n="autocompleteOn">On</button>
+        <button type="button" data-autocomplete-pref="off" aria-pressed="false" data-i18n="autocompleteOff">Off</button>
+      </div>
+      <p class="muted small"><kbd>/autocomplete [status|system|on|off|toggle]</kbd> in the composer does the same: bare or <kbd>status</kbd> only reports the current setting, <kbd>toggle</kbd> cycles system, on, off, and every verb works mid-turn and beside a waiting permission prompt without answering it. Composer only — this sets the <kbd>autocomplete</kbd> attribute and nothing more: some engines ignore it on a textarea entirely and suggest or remember nothing either way, a platform may still keep history it saved before, changing the setting never deletes suggestions or form history already saved, and text already typed or sent is untouched; this app's own slash-command and <kbd>@file</kbd> menus are separate, and a custom Markdown <kbd>/autocomplete</kbd> still wins.</p>
+      <p class="muted small" data-i18n="fontsizeNote">Reading font size sets the transcript, thinking, code and composer text: Small is 13px, Standard is the default 14px (exactly as before), Large is 15.5px, Extra large is 17px. The sidebar, tool cards, diff, terminal and Settings keep their sizes — zoom scales the whole interface instead. Display only; the text itself never changes. Stored locally like the theme.</p>
+      <div class="theme-toggle" role="group" aria-label="Reading font size" data-i18n-attr="aria-label:fontsizeGroup">
+        <button type="button" data-fontsize-pref="small" aria-pressed="false" data-i18n="fontsizeSmall">Small</button>
+        <button type="button" data-fontsize-pref="standard" aria-pressed="true" data-i18n="fontsizeStandard">Standard</button>
+        <button type="button" data-fontsize-pref="large" aria-pressed="false" data-i18n="fontsizeLarge">Large</button>
+        <button type="button" data-fontsize-pref="xlarge" aria-pressed="false" data-i18n="fontsizeXlarge">Extra large</button>
+      </div>
+      <p class="muted small"><kbd>/fontsize [status|small|standard|large|xlarge|toggle]</kbd> in the composer does the same: bare or <kbd>status</kbd> only reports the current size, <kbd>toggle</kbd> cycles small, standard, large, xlarge, and every verb works mid-turn and beside a waiting permission prompt without answering it. Reading text only — the sidebar, top bar, tool cards, diff, terminal, palette and Settings keep their sizes either way (<kbd>/zoom</kbd> scales the whole interface), display only so the text, what Copy copies and what is sent to a model are unchanged, and a larger size can rewrap lines and move the scroll position; a custom Markdown <kbd>/fontsize</kbd> still wins.</p>
+      <p class="muted small" data-i18n="lineheightNote">Reading line height sets the space between lines of transcript, thinking, code and composer text: Compact is 1.45, Standard is the default 1.65 (exactly as before), Relaxed is 1.9. Font sizes, the sidebar, tool cards, diff, terminal and Settings keep their spacing — density respaces the chrome and font size sizes the text instead. Display only; the text itself never changes. Stored locally like the theme.</p>
+      <div class="theme-toggle" role="group" aria-label="Reading line height" data-i18n-attr="aria-label:lineheightGroup">
+        <button type="button" data-lineheight-pref="compact" aria-pressed="false" data-i18n="lineheightCompact">Compact</button>
+        <button type="button" data-lineheight-pref="standard" aria-pressed="true" data-i18n="lineheightStandard">Standard</button>
+        <button type="button" data-lineheight-pref="relaxed" aria-pressed="false" data-i18n="lineheightRelaxed">Relaxed</button>
+      </div>
+      <p class="muted small"><kbd>/lineheight [status|compact|standard|relaxed|toggle]</kbd> in the composer does the same: bare or <kbd>status</kbd> only reports the current spacing, <kbd>toggle</kbd> cycles compact, standard, relaxed, and every verb works mid-turn and beside a waiting permission prompt without answering it. Reading lines only — font sizes, the sidebar, top bar, tool cards, diff, terminal, palette and Settings keep their spacing either way (<kbd>/density</kbd> respaces the chrome, <kbd>/fontsize</kbd> sizes the text), display only so the text, what Copy copies and what is sent to a model are unchanged, paragraph margins do not move, and a taller spacing makes the transcript longer and can move the scroll position; a custom Markdown <kbd>/lineheight</kbd> still wins.</p>
+      <p class="muted small" data-i18n="fontNote">Reading font sets the face of transcript, thinking and composer text: Sans is the default, exactly as before, Serif uses a system serif stack, Mono uses the code monospace stack. System fonts only — nothing is downloaded, so the exact face is whatever your OS provides and a script with no glyph in the stack falls back. Code, the sidebar, tool cards, diff, terminal and Settings keep their faces. Display only; the text itself never changes. Stored locally like the theme.</p>
+      <div class="theme-toggle" role="group" aria-label="Reading font" data-i18n-attr="aria-label:fontGroup">
+        <button type="button" data-readingfont-pref="sans" aria-pressed="true" data-i18n="fontSans">Sans</button>
+        <button type="button" data-readingfont-pref="serif" aria-pressed="false" data-i18n="fontSerif">Serif</button>
+        <button type="button" data-readingfont-pref="mono" aria-pressed="false" data-i18n="fontMono">Mono</button>
+      </div>
+      <p class="muted small"><kbd>/font [status|sans|serif|mono|toggle]</kbd> in the composer does the same: bare or <kbd>status</kbd> only reports the current face, <kbd>toggle</kbd> cycles sans, serif, mono, and every verb works mid-turn and beside a waiting permission prompt without answering it. Reading text only — code keeps its monospace face and the sidebar, top bar, tool cards, diff, terminal, palette and Settings keep theirs either way (<kbd>/fontsize</kbd> sizes the text, <kbd>/lineheight</kbd> spaces its lines), display only so the text, what Copy copies and what is sent to a model are unchanged, and a wider face can rewrap lines and move the scroll position; system font stacks only, nothing is downloaded; a custom Markdown <kbd>/font</kbd> still wins.</p>
+      <p class="muted small" data-i18n="paragraphNote">Paragraph spacing sets the gap after each paragraph and list in transcript messages: Compact is 5px, Standard is the default 10px (exactly as before), Relaxed is 18px. Headings, code blocks, thinking text, the sidebar, tool cards, diff, terminal and Settings keep their margins — line height spaces lines within a paragraph and density respaces the chrome instead. Display only; the text itself never changes. Stored locally like the theme.</p>
+      <div class="theme-toggle" role="group" aria-label="Paragraph spacing" data-i18n-attr="aria-label:paragraphGroup">
+        <button type="button" data-paragraph-pref="compact" aria-pressed="false" data-i18n="paragraphCompact">Compact</button>
+        <button type="button" data-paragraph-pref="standard" aria-pressed="true" data-i18n="paragraphStandard">Standard</button>
+        <button type="button" data-paragraph-pref="relaxed" aria-pressed="false" data-i18n="paragraphRelaxed">Relaxed</button>
+      </div>
+      <p class="muted small"><kbd>/paragraph [status|compact|standard|relaxed|toggle]</kbd> in the composer does the same: bare or <kbd>status</kbd> only reports the current gap, <kbd>toggle</kbd> cycles compact, standard, relaxed, and every verb works mid-turn and beside a waiting permission prompt without answering it. Transcript paragraphs and lists only — headings, code blocks, thinking text, the composer, sidebar, top bar, tool cards, diff, terminal, palette and Settings keep their margins either way (<kbd>/lineheight</kbd> spaces lines within a paragraph, <kbd>/density</kbd> respaces the chrome), the last paragraph of a message still carries no bottom margin, display only so the text, what Copy copies and what is sent to a model are unchanged, and a taller gap lengthens the transcript and can move the scroll position; a custom Markdown <kbd>/paragraph</kbd> still wins.</p>
+      <p class="muted small" data-i18n="codesizeNote">Code size scales transcript code blocks, inline code and the line-number gutter relative to the reading font size: Small is 88%, Standard is the default 100% (exactly as before), Large is 112%, Extra large is 125%. Reading text, thinking text, the composer, tool cards, diff, terminal and Settings keep their sizes — reading font size sets the base size this scales and zoom scales the whole interface instead. Display only; the code itself never changes. Stored locally like the theme.</p>
+      <div class="theme-toggle" role="group" aria-label="Code size" data-i18n-attr="aria-label:codesizeGroup">
+        <button type="button" data-codesize-pref="small" aria-pressed="false" data-i18n="codesizeSmall">Small</button>
+        <button type="button" data-codesize-pref="standard" aria-pressed="true" data-i18n="codesizeStandard">Standard</button>
+        <button type="button" data-codesize-pref="large" aria-pressed="false" data-i18n="codesizeLarge">Large</button>
+        <button type="button" data-codesize-pref="xlarge" aria-pressed="false" data-i18n="codesizeXlarge">Extra large</button>
+      </div>
+      <p class="muted small"><kbd>/codesize [status|small|standard|large|xlarge|toggle]</kbd> in the composer does the same: bare or <kbd>status</kbd> only reports the current scale, <kbd>toggle</kbd> cycles small, standard, large, xlarge, and every verb works mid-turn and beside a waiting permission prompt without answering it. Transcript code only — reading text, thinking text, the composer, sidebar, top bar, tool cards, diff, terminal, palette and Settings keep their sizes either way (<kbd>/fontsize</kbd> sets the base code size this scales, <kbd>/zoom</kbd> scales the whole interface), display only so the code, what Copy copies and what is sent to a model are unchanged, and a larger scale can rewrap wrapped lines, widen sideways scrolling and move the scroll position; a custom Markdown <kbd>/codesize</kbd> still wins.</p>
+      <p class="muted small" data-i18n="headingsNote">Heading size scales Markdown headings in transcript messages relative to the reading font size: Standard is the default (top-level and sub-level headings both at the reading text size, exactly as before), Large is top-level 118% and sub-level 108%, Extra large is 135% and 118%. Body text, thinking text, the composer, tool cards, diff, terminal and Settings keep their sizes, and heading margins, weight and face never move — reading font size sets the base size this scales. Display only; the text itself never changes. Stored locally like the theme.</p>
+      <div class="theme-toggle" role="group" aria-label="Heading size" data-i18n-attr="aria-label:headingsGroup">
+        <button type="button" data-headings-pref="standard" aria-pressed="true" data-i18n="headingsStandard">Standard</button>
+        <button type="button" data-headings-pref="large" aria-pressed="false" data-i18n="headingsLarge">Large</button>
+        <button type="button" data-headings-pref="xlarge" aria-pressed="false" data-i18n="headingsXlarge">Extra large</button>
+      </div>
+      <p class="muted small"><kbd>/headings [status|standard|large|xlarge|toggle]</kbd> in the composer does the same: bare or <kbd>status</kbd> only reports the current scale, <kbd>toggle</kbd> cycles standard, large, xlarge, and every verb works mid-turn and beside a waiting permission prompt without answering it. Transcript Markdown headings only — <kbd>#</kbd>/<kbd>##</kbd> render top-level, <kbd>###</kbd>/<kbd>####</kbd> sub-level, and deeper than <kbd>####</kbd> is not rendered as a heading by this app; body text, thinking text, your own prompts (plain text, a leading <kbd>#</kbd> stays literal), the composer, sidebar, top bar, tool cards, diff, terminal, palette and Settings keep their sizes either way (<kbd>/fontsize</kbd> sets the base size this scales, <kbd>/paragraph</kbd> gaps paragraphs, not headings), heading margins, weight and face never move, display only so the text, what Copy copies and what is sent to a model are unchanged, and a larger scale can rewrap a long heading and move the scroll position; a custom Markdown <kbd>/headings</kbd> still wins.</p>
+      <p class="muted small"><kbd>/contrast [status|system|standard|high|toggle]</kbd> in the composer does the same: bare or <kbd>status</kbd> only reports the current setting (and what the OS asks), <kbd>toggle</kbd> cycles system, standard, high, and every verb works mid-turn and beside a waiting permission prompt without answering it. Display only — the light/dark theme choice is separate, font sizes, spacing and layout never move, colours a terminal program emits itself are unchanged, and an OS forced-colors mode still overrides the palette; a custom Markdown <kbd>/contrast</kbd> still wins.</p>
+      <hr class="settings-sep" />
+      <h3 id="language-heading" data-i18n="language">Language</h3>
+      <p class="muted small" data-i18n="languageNote">Arabic switches the interface to
+      right-to-left. This covers the app chrome, the permission prompt and the setup
+      wizard; agent replies, tool output, paths and the longer Settings explanations
+      stay in their original language for now. Code, diffs and the terminal stay
+      left-to-right so they remain correct.</p>
+      <div class="theme-toggle" role="group" aria-label="Language" data-i18n-attr="aria-label:languageGroup">
+        <button type="button" data-locale-pref="en" aria-pressed="true" data-i18n="english">English</button>
+        <button type="button" data-locale-pref="ar" aria-pressed="false" lang="ar" data-i18n="arabic">العربية</button>
+      </div>
+      <hr class="settings-sep" />
+      <h3 id="setup-wizard-heading" data-i18n="setupWizard">Setup wizard</h3>
+      <p class="muted small" data-i18n="setupWizardNote">Re-run the first-run wizard
+      (language, API key, project folder, permissions). It only changes what you
+      choose inside it.</p>
+      <div class="modal-actions">
+        <button type="button" class="btn" id="open-onboarding" data-i18n="runSetup">Run setup wizard</button>
+      </div>
+      <p class="muted small"><kbd>/setup [status|welcome|key|folder|permissions]</kbd> in the composer
+      does the same (aliases <kbd>/wizard</kbd> <kbd>/onboarding</kbd>; 1–4 work too), optionally
+      opening at that step. <kbd>/setup status</kbd> (also <kbd>report</kbd>) only reports the
+      wizard — marked done or not, open or not, what bare <kbd>/setup</kbd> would open — opens
+      nothing, says nothing about whether a key or folder is configured, and works mid-turn as a
+      labelled snapshot. Opening it changes nothing by itself — only what you pick, save or
+      choose inside it changes anything, and Skip/Esc/finish mark it done so it stops
+      auto-opening. Opening waits for a running turn and for a waiting permission prompt. DEMO keys
+      are discarded and folder picking needs the desktop backend.</p>
+      <hr class="settings-sep" />
+      <h3 id="api-keys-heading" data-i18n="apiKeys">API keys</h3>
+      <p class="muted small">Keys go straight to the app backend. They are never kept in browser
+      storage, never logged, and never shown again after saving. Leave a field blank to keep the
+      current key; a provider's environment variable works too. Type <code>/connect [provider]</code> in the composer to jump straight to a provider's field here (<code>/connect mcp</code> opens the MCP catalog), or <code>/connect status</code> to report which providers have a usable key — provider names only, no key value is read back, and it opens nothing (opening Settings rebuilds these fields and discards typed-but-unsaved keys) — never paste a key in the composer itself.</p>
+      <div class="keyring-note" role="note">
+        <strong>Storage:</strong> saved keys go to your operating system's keyring
+        (Windows Credential Manager / macOS Keychain / Secret Service on Linux) and
+        survive an app restart — they are never written to a config file in plaintext.
+        If no keyring is available, the backend falls back to holding the key in
+        memory for this session only and warns you when you save; in that case set
+        the provider's environment variable for a persistent key.
+      </div>
+      <div id="settings-demo-note" class="demo-note" hidden>DEMO: keys typed here are discarded, not stored anywhere.</div>
+      <div id="api-key-fields"></div>
+      <div class="modal-actions">
+        <button class="btn" data-close="settings-modal" data-i18n="cancel">Cancel</button>
+        <button class="btn btn-primary" id="save-keys" disabled data-i18n="saveKeys">Save keys</button>
+      </div>
+
+      <hr class="settings-sep" />
+      <h3 id="custom-provider-heading"><span data-i18n="customProvider">Custom provider endpoint</span> <span id="custom-provider-applied" class="badge badge-waiting" data-i18n="notApplied">not applied</span></h3>
+      <p class="muted small">Any OpenAI-compatible endpoint. Saving writes the base URL and
+      model to <code>config.json</code> via the backend's <code>set_custom_provider</code>
+      command and applies them immediately — the model picker and chat use the endpoint
+      without a restart or hand-editing JSON. The badge and status line below show the
+      backend's actual applied state. The API key (optional) goes to the OS keyring like
+      the keys above, never to the config file. Clear the base URL and save to remove
+      the endpoint.</p>
+      <form id="custom-provider-form" novalidate>
+        <div class="key-field">
+          <label for="custom-base-url">Base URL</label>
+          <input id="custom-base-url" type="url" autocomplete="off" spellcheck="false"
+                 placeholder="https://example.com/v1" />
+          <span></span>
+          <span class="key-env">http(s) only, no credentials/query in the URL; blank + save clears it</span>
+        </div>
+        <div class="key-field">
+          <label for="custom-model">Model id <span class="muted">(optional)</span></label>
+          <input id="custom-model" type="text" autocomplete="off" spellcheck="false"
+                 placeholder="e.g. my-model-7b" />
+          <span></span>
+          <span class="key-env">blank clears the configured model; models are then discovered via GET /models once a key is set</span>
+        </div>
+        <div class="key-field">
+          <label for="custom-api-key">API key <span class="muted">(optional)</span></label>
+          <input id="custom-api-key" type="password" autocomplete="off" spellcheck="false"
+                 placeholder="Paste API key" />
+          <span id="custom-key-saved"></span>
+          <span class="key-env">stored via set_api_key for “custom” (OS keyring)</span>
+        </div>
+        <p id="custom-provider-status" class="muted small" role="status"></p>
+        <div id="custom-snippet-wrap" hidden>
+          <div class="code-wrap">
+            <div class="code-head"><span>config.json snippet</span><span class="spacer"></span>
+              <button type="button" class="copy-btn" id="custom-snippet-copy">Copy</button></div>
+            <pre id="custom-snippet"></pre>
+          </div>
+        </div>
+        <div class="modal-actions">
+          <button type="submit" class="btn btn-primary" id="save-custom-provider">Save custom endpoint</button>
+        </div>
+      </form>
+
+
+      <hr class="settings-sep" />
+      <h3 id="project-context-heading"><span data-i18n="projectContext">Project instructions, memory, skills, hooks &amp; formatters</span> <span id="project-context-count" class="badge badge-tool"></span></h3>
+      <p class="muted small"><strong>Memory</strong> is durable facts in Markdown
+      (<code>MEMORY.md</code> in the config dir and project root, plus topic files in
+      <code>memory/</code> / <code>.boc/memory/</code>), loaded every turn so preferences and
+      decisions survive sessions. The agent saves a note only through the gated
+      <code>remember</code> tool (you approve the write; Plan mode cannot), or add one
+      yourself below (or type <code>/remember &lt;note&gt;</code> in the composer —
+      <code>--user</code> for all projects; typing it yourself is the consent, so
+      no model turn and no prompt, and it works in Plan mode). Memory can be stale — the agent is told to verify it — and secrets
+      never belong in it.</p>
+      <form id="memory-add-form">
+        <div class="memory-add-row">
+          <input id="memory-note" type="text" maxlength="1000" autocomplete="off"
+            placeholder="Add a memory note, e.g. Tests must run with --locked" aria-label="Memory note" />
+          <select id="memory-scope" aria-label="Memory scope">
+            <option value="project">project</option>
+            <option value="user">user (all projects)</option>
+          </select>
+          <button type="submit" class="btn" id="memory-add">Add</button>
+        </div>
+      </form>
+      <p class="muted small">Every turn re-reads <code>AGENTS.md</code> instruction files (user
+      config dir + repo ancestors up to the git root; <code>CLAUDE.md</code> is the per-directory
+      fallback) and the Markdown <strong>skills</strong> index (<code>.boc/skills/&lt;name&gt;/SKILL.md</code>,
+      plus <code>.opencode</code>/<code>.claude</code>/<code>.agents</code> compat folders and plugin
+      skills) into the system prompt. Only skill names + descriptions are indexed — the agent loads a
+      skill's full body with the read-only <code>load_skill</code> tool when a task matches.
+      Instructions and skills are prompts from the checkout: they cannot grant tool permissions or
+      override Plan mode, but only open projects whose files you are willing to have followed.</p>
+      <p class="muted small"><strong>Hooks</strong> are shell commands run at turn start/end and
+      before/after tool calls (<code>hooks.json</code>). Your user hooks always run. <strong>Project
+      hooks</strong> (<code>.boc/hooks.json</code>) are shell code from the checkout, so they stay
+      <strong>disabled until you enable them</strong> below — read what would run first. A hook can
+      block a tool call, never approve one the permission gate would ask about.</p>
+      <div id="project-context-list" class="command-list"></div>
+      <p id="project-context-status" class="muted small" role="status"></p>
+      <label class="hook-toggle">
+        <input type="checkbox" id="project-hooks-enabled" />
+        <span>Enable project hooks for this and future turns (persisted in config.json)</span>
+      </label>
+      <p class="muted small"><strong>Custom tools</strong> are JSON manifests
+      (<code>&lt;name&gt;.json</code>) naming an executable/script argv the model can call
+      (arguments arrive as JSON on stdin, never as shell words). Your user/global tools are
+      trusted; <strong>project tools</strong> (<code>.boc/tools/</code>,
+      <code>.opencode/tools/</code>) are code from the checkout, so they stay
+      <strong>disabled until you enable them</strong> below — read the manifest and script
+      first. Every call still asks permission unless a rule allows it, and Plan mode never
+      offers them. TypeScript/JavaScript definitions are named unsupported, never executed.</p>
+      <label class="hook-toggle">
+        <input type="checkbox" id="project-tools-enabled" />
+        <span>Enable project custom tools for this and future turns (persisted in config.json)</span>
+      </label>
+      <div class="modal-actions">
+        <button type="button" class="btn" id="refresh-project-context">Reload project context</button>
+      </div>
+
+      <hr class="settings-sep" />
+      <h3 id="custom-commands-heading"><span data-i18n="customCommands">Custom commands</span> <span id="custom-commands-count" class="badge badge-tool"></span></h3>
+      <p class="muted small">Prompt templates you invoke as <code>/name args</code> in the
+      composer (<code>$ARGUMENTS</code> / <code>$1</code>…<code>$9</code> expand; Markdown frontmatter
+      or a JSON <code>"command"</code> entry can set <code>description</code>,
+      <code>agent: plan|build|&lt;custom&gt;</code>, <code>subtask: true|false</code> (a read-only child run, or the current session), <code>model: preset/model</code> or <code>model: preset/model#variant</code> / <code>variant: name</code>). Loaded from the project's
+      <code>.boc/commands/</code>, <code>.opencode/command(s)/</code> and
+      <code>"command"</code> in <code>opencode.json(c)</code>, plus <code>commands/</code>,
+      <code>"command"</code> in <code>config.json</code> and plugin folders in the app config dir,
+      and the global <code>~/.config/opencode</code>. A command is a prompt only — shell syntax in
+      it is never executed, and tool calls still ask permission. <code>//text</code> sends
+      <code>/text</code> literally.</p>
+      <div id="custom-commands-list" class="command-list"></div>
+      <p id="custom-commands-status" class="muted small" role="status"></p>
+      <div class="modal-actions">
+        <button type="button" class="btn" id="refresh-custom-commands">Reload commands</button>
+      </div>
+
+      <hr class="settings-sep" />
+      <h3 id="permission-rules-heading"><span data-i18n="permissionRules">Permission rules</span> <span id="permission-rules-count" class="badge badge-tool"></span></h3>
+      <p class="muted small">Every <strong>“Always allow” / “Always deny”</strong> answer is a
+      persisted rule below — this is where you audit and revoke them. The last matching rule
+      wins; no match means the app asks. A pattern scopes a rule to call details containing
+      that text (e.g. <code>bash</code> + <code>cargo test</code>). Rules marked
+      <em>default</em> match the built-in set; <em>custom</em> ones are yours. Removing a
+      rule hands the decision back to earlier rules (or asking). Plan mode still refuses
+      mutating tools regardless of these rules, and a hook can block but never approve.
+      Rules live in <code>permissions.json</code> in the config dir — the same file
+      <code>boc permissions</code> manages. Changes are refused while a turn is running.</p>
+      <div id="permission-rules-list" class="command-list"></div>
+      <p id="permission-rules-status" class="muted small" role="status"></p>
+      <form id="permission-rule-form">
+        <div class="memory-add-row">
+          <select id="permission-rule-decision" aria-label="Decision">
+            <option value="allow">allow</option>
+            <option value="ask">ask</option>
+            <option value="deny">deny</option>
+          </select>
+          <input id="permission-rule-tool" type="text" maxlength="128" autocomplete="off"
+            spellcheck="false" placeholder="tool, e.g. bash or mcp__github__create_issue"
+            aria-label="Tool name" />
+          <input id="permission-rule-pattern" type="text" maxlength="512" autocomplete="off"
+            spellcheck="false" placeholder="pattern (optional substring)"
+            aria-label="Pattern (optional substring)" />
+          <button type="submit" class="btn" id="permission-rule-add">Add rule</button>
+        </div>
+      </form>
+      <div class="modal-actions">
+        <button type="button" class="btn" id="refresh-permission-rules">Reload rules</button>
+        <button type="button" class="btn" id="reset-permission-rules">Reset to defaults…</button>
+      </div>
+
+      <hr class="settings-sep" />
+      <h3 id="desktop-heading" data-i18n="desktop">Desktop: notifications, tray &amp; voice</h3>
+      <p class="muted small"><strong>Turn-complete notification</strong> is off by default.
+      When on, the desktop shell posts an OS notification when a turn finishes
+      <em>while this window is hidden or unfocused</em> — never while you are looking
+      at it. The text is fixed and generic (“Turn complete” / “Turn failed”): your
+      reply, session title and file paths are never put in it. Your OS notification
+      settings can still mute it. <kbd>/notify [status|on|off|test]</kbd> in the composer does the same (on/off explicit, never a toggle; works mid-turn so it can catch the running turn). DEMO mode only simulates this; a browser tab
+      sends no OS notification here.</p>
+      <label class="hook-toggle">
+        <input type="checkbox" id="notify-turn-complete" />
+        <span data-i18n="notifyLabel">Notify me when a turn finishes and the window is not focused</span>
+      </label>
+      <p id="notify-status" class="muted small" role="status"></p>
+      <div class="modal-actions">
+        <button type="button" class="btn" id="test-notification" data-i18n="testNotification">Send a test notification</button>
+      </div>
+      <p class="muted small"><strong>MCP watched-update notification</strong> is a
+      separate opt-in, also off by default — turning on turn-complete alerts does
+      not turn this on. When on, a resource you subscribed to on a connected MCP
+      server updating <em>while this window is hidden or unfocused</em> posts one
+      fixed, generic OS notification (“Watched resource updated”): the server name
+      and resource URI are never put in it, <kbd>list_changed</kbd> catalog
+      refreshes do not notify, and updates coalesce to at most one notification
+      per 30 seconds so a spammy server cannot flood you.
+      <kbd>/notify mcp [status|on|off]</kbd> in the composer does the same.
+      DEMO mode only simulates this.</p>
+      <label class="hook-toggle">
+        <input type="checkbox" id="notify-mcp-updates" />
+        <span data-i18n="notifyMcpLabel">Notify me when a watched MCP resource updates and the window is not focused</span>
+      </label>
+      <p id="notify-mcp-status" class="muted small" role="status"></p>
+      <p class="muted small"><strong>System tray.</strong> The desktop app puts an icon
+      in the system tray / menu bar with Show, Hide, New session, Settings and Quit
+      (left-click toggles the window where the platform reports tray clicks; on
+      Linux the menu is the reliable path). Closing the window still quits unless
+      you opt in below — and even then it only hides while a tray icon actually
+      exists, so the window can never be hidden with no way back.
+      <kbd>/tray [status|on|off]</kbd> in the composer does the same (on/off explicit, never a toggle; works mid-turn). DEMO mode only simulates this; a browser tab has no tray icon.</p>
+      <label class="hook-toggle">
+        <input type="checkbox" id="close-to-tray" />
+        <span data-i18n="closeToTrayLabel">Close button hides to the tray instead of quitting</span>
+      </label>
+      <p id="tray-status" class="muted small" role="status"></p>
+      <p class="muted small"><strong>Voice input is a stub.</strong> The composer’s
+      “Voice (stub)” button records nothing: no microphone is accessed, no audio is
+      captured, and nothing is transcribed or sent anywhere. Real dictation needs a
+      microphone-permission flow and a transcription provider choice, which are not
+      built yet — the button exists so the gap is visible, not hidden.
+      <kbd>/voice [status]</kbd> in the composer reports the same (works mid-turn;
+      there is no on/off — <kbd>/voice on</kbd> refuses naming the missing
+      microphone-permission flow and transcription provider choice).</p>
+
+      <hr class="settings-sep" />
+      <h3 id="updates-heading"><span data-i18n="updates">Updates</span> <span id="update-status-badge" class="badge badge-waiting">check only</span></h3>
+      <p class="muted small">Auto-update is a <strong>check-only stub</strong>: there is no release
+      channel, signing key or installer yet, so nothing can download or install itself, and no
+      endpoint is configured by default — a check then says exactly that instead of claiming you are
+      up to date. Point <code>BOC_UPDATE_URL</code> (or <code>"update_url"</code> in
+      <code>config.json</code>) at a manifest you host to enable the version check.
+      <kbd>/update [status|report|check]</kbd> in the composer does the same: bare <kbd>/update</kbd>
+      (or <kbd>status</kbd>/<kbd>report</kbd>) reports the last check from this session and contacts
+      nothing (not checked yet is said plainly, never dressed as up to date) and acts
+      <strong>immediately mid-turn</strong> as a labelled <strong>snapshot</strong> of that cached verdict,
+      <kbd>/update check</kbd> opens this section and runs the check and waits for a running turn;
+      there is no install verb, because nothing can download or install itself.</p>
+      <p id="update-status" class="muted small" role="status">Not checked yet this session. Checking
+      makes at most one HTTPS request to the configured manifest — and none at all while no endpoint
+      is configured.</p>
+      <div class="modal-actions">
+        <button type="button" class="btn" id="check-updates">Check for updates</button>
+      </div>
+
+      <hr class="settings-sep" />
+      <h3 id="shortcuts-heading" data-i18n="shortcuts">Keyboard shortcuts</h3>
+      <ul class="shortcut-list">
+        <li><kbd>Ctrl+P</kbd> <span>Command palette (actions, sessions, models, theme; Ctrl+Shift+P works too)</span></li>
+        <li><kbd>Ctrl+B</kbd> <span>Toggle sidebar (<kbd>/sidebar [status|show|hide|toggle]</kbd> too)</span></li>
+        <li><kbd>Ctrl+O</kbd> <span>Search / switch sessions (full text; <kbd>/search [status|text]</kbd> too, <kbd>/resume [title]</kbd> switches by name)</span></li>
+        <li><kbd>Ctrl+K</kbd> <span>Model picker</span></li>
+        <li><kbd>Ctrl+F</kbd> <span>Find in this session (<kbd>/find [text]</kbd> too): literal, case-insensitive, highlights every match in the rendered transcript — Enter / Shift+Enter (or F3 / Shift+F3) step through them, stepping into a collapsed tool card or reasoning block opens it, Esc closes and clears the highlights. <kbd>/find status|next|prev|first|last|close</kbd> reports, steps (wrap-around) and closes by typing, every verb <strong>immediately mid-turn</strong> like <kbd>/tasks</kbd> and never answering a waiting permission prompt (also Find status / next / previous / close in the Ctrl+P palette); only the exact single words are verbs, so <kbd>/find next please</kbd> still searches that phrase verbatim and <kbd>/find -- status</kbd> searches the verb word itself. Status counts the current match without repeating the query; reasoning hidden by <kbd>/thinking</kbd> is skipped. Display only, nothing is stored; <kbd>/search</kbd> searches every session; a custom Markdown <kbd>/find</kbd> still wins</span></li>
+        <li><kbd>Ctrl+Shift+F</kbd> <span>Search sessions &amp; messages (full text, every session; unhides the sidebar first)</span></li>
+        <li><kbd>Ctrl+N</kbd> <span>New session (<kbd>/new [status|title]</kbd> names it up front or reports what it would start with)</span></li>
+        <li><kbd>Ctrl+,</kbd> <span>Settings (toggle)</span></li>
+        <li><kbd>Esc</kbd> <span>Close dialog, then find, then diff, then terminal, then stop the running turn (permission prompts still need an answer — or the Stop button beside Send, which stops even while a prompt waits)</span></li>
+        <li><kbd>/undo [count|all|status]</kbd> <span>Undo captured agent file edits from the composer (also Undo several edits… / Undo stack status in the Ctrl+P palette; <kbd>/redo [count|all|status]</kbd> re-applies): bare <kbd>/undo</kbd> undoes the last edit as before (like Ctrl+Z) and asks before forcing a file that changed since the edit, <kbd>/undo 3</kbd> undoes three newest-first in one go, <kbd>/undo all</kbd> the whole stack (at most 50 captured edits), and <kbd>/undo status</kbd> (also <kbd>report</kbd>; <kbd>/redo status</kbd> likewise) reports both stacks and changes nothing. <kbd>status</kbd> acts <strong>immediately mid-turn</strong> like <kbd>/stop</kbd> — it only reads the stack, as a <strong>snapshot</strong>: the running turn may capture more edits before it finishes (a new edit also clears the redo stack), so the depths can change, and queued prompts are unaffected. Bare, a count and <kbd>all</kbd> wait for the running turn, because undoing or redoing under a running agent would fight its edits; none answers a waiting permission prompt. A count larger than the stack refuses <strong>whole</strong> — nothing is undone — and a multi undo <strong>never forces</strong>: it stops at the first refusal (a diverged file, a session switch, a turn starting) and reports how many of how many were done, the rest not attempted; bare <kbd>/undo</kbd> then asks before forcing that next edit. An unknown argument (<kbd>/undo typo</kbd>) refuses without being repeated and undoes nothing. Captured <code>write_file</code>/<code>edit_file</code>/<code>apply_patch</code> edits only, in memory for this app run — shell changes are not captured and a restart clears the stack; a custom Markdown <kbd>/undo</kbd> still wins</span></li>
+        <li><kbd>/modles</kbd> <span>A near-miss slash command (<kbd>/modles</kbd> <kbd>/delet</kbd> <kbd>/stopx</kbd>) is refused locally with a did-you-mean — nothing is sent or queued and your text stays in the composer to fix, instead of failing at the backend after the composer cleared. Exact built-ins and custom commands are untouched, a far unknown still goes to the backend (its fresh discovery decides), and <kbd>//modles</kbd> sends the literal prompt</span></li>
+        <li><kbd>/stop [status]</kbd> <span>Stop the running turn from the composer (also Stop current turn / Stop status in the Ctrl+P palette): <kbd>/stop status</kbd> (also <kbd>report</kbd>) only reports whether a model turn is running, a stop is already on its way, or a <kbd>!shell</kbd> command with no backend stop is the busy thing — stopping, sending and contacting nothing, as a labelled snapshot mid-turn, queued prompts unaffected, a waiting permission prompt reported and not answered; bare acts immediately mid-turn instead of refusing to queue (like /queue, /history, /notify, /tray, /voice, /status, /mode, /context status/refresh and /drafts status/clear/remove, /jump, /archived, /pinned status, /thinking, /details, /theme, /tasks, /find, /sidebar, /diff, /terminal, /mcp status/hide, /permissions status/hide, /settings status/hide, /usage status/hide, /connect status, /model status/switch and /variant status/level and /language status/switch, /project status, /worktree status and /sessions status and /attach status/remove/clear management and /undo status and /redo status and /export status and /remember status and /compact preview and /fork status and /delete status and /pin status and /unpin status and /archive status and /unarchive status and bare /pin and /unpin and /unarchive and /rename status and /rename &lt;title&gt; and /retry status and /edit status and /new status and /clear status and /init status and /update status and /updates report and bare /update and /setup status and /wizard report and /search status and searching itself and /help status and opening help itself and /plan status, bare /plan and a /plan prompt queued under Plan (same for /build) and /stop status and /shell status; every other built-in waits), /stop ends the turn now, closes a waiting permission prompt with it, and holds queued prompts instead of auto-sending them. Only the exact single words <kbd>status</kbd>/<kbd>report</kbd> are arguments — any other word refuses without being repeated and stops nothing; a custom Markdown <kbd>/stop</kbd> still wins</span></li>
+        <li><kbd>/shell [status|&lt;command&gt;]</kbd> <span>Run your own command locally from the composer (also Run a shell command… / Shell status in the Ctrl+P palette): <kbd>/shell git status</kbd> is the same local runner as <kbd>!git status</kbd> — typing it is the consent, no model turn and no permission prompt, non-interactive with stdin closed, killed after 120s, output capped at 20000 characters per stream and stored as a labelled user message for the next turn, not sandboxed (interactive work belongs in the terminal panel); <kbd>/shell status</kbd> (also <kbd>report</kbd>) only reports whether a command can run now and those limits — running, sending and contacting nothing, as a labelled snapshot mid-turn, queued prompts unaffected, a waiting permission prompt reported and not answered. Only the exact single words <kbd>status</kbd>/<kbd>report</kbd> are verbs: <kbd>/shell status --help</kbd> runs that command and <kbd>/shell -- status</kbd> runs a command named status; bare <kbd>/shell</kbd> refuses with usage and runs nothing. A command waits for a running turn with its text kept, exactly like <kbd>!shell</kbd> — it does not queue; a custom Markdown <kbd>/shell</kbd> still wins</span></li>
+        <li><kbd>Ctrl+= / Ctrl+- / Ctrl+0</kbd> <span>Interface zoom (also Zoom in / Zoom out / Reset zoom / Zoom status in the Ctrl+P palette, Settings → Appearance, and <kbd>/zoom [status|in|out|reset|&lt;percent&gt;]</kbd> in the composer): the whole window scales from 75% to 200% — sidebar, transcript, diff, terminal, composer and dialogs — and the layout reflows at that size; <kbd>in</kbd>/<kbd>out</kbd> step by 10 points, a whole percent sets it exactly, bare <kbd>/zoom</kbd> or <kbd>status</kbd> only reports, and <kbd>reset</kbd> returns to 100%. Every verb acts <strong>immediately mid-turn</strong> and beside a waiting permission prompt without answering it, because making that prompt readable must not require answering it first. Display only — nothing is sent to a model, stored in a session or changed in the project; stored locally as <kbd>boc.zoom</kbd> like the theme (DEMO persists nothing), an out-of-range or unknown argument refuses without being repeated, and a custom Markdown <kbd>/zoom</kbd> still wins</span></li>
+        <li><kbd>Alt+Z</kbd> <span>Line wrap (also Toggle line wrap / Line wrap: On / Line wrap: Off / Line wrap status in the Ctrl+P palette, Settings → Appearance, the diff pane's Wrap button, and <kbd>/wrap [status|on|off|toggle]</kbd> in the composer): long lines in transcript code blocks, the diff pane and per-hunk review wrap instead of scrolling sideways; bare <kbd>/wrap</kbd> or <kbd>status</kbd> only reports, <kbd>on</kbd>/<kbd>off</kbd> are explicit and never a toggle, already-set is named. Every verb acts <strong>immediately mid-turn</strong> and beside a waiting permission prompt without answering it. Display only — the text, what Copy copies and what is sent to a model are unchanged, nothing is stored in a session or changed in the project; terminal output and tool-card output already wrap either way, and prose always wrapped. Stored locally as <kbd>boc.wrapLines</kbd> like the theme (DEMO persists nothing), an unknown argument refuses without being repeated, and a custom Markdown <kbd>/wrap</kbd> still wins</span></li>
+        <li><kbd>/follow [status|smart|always|never]</kbd> <span>Follow streaming output (also Follow streaming output: Smart / Always / Never and Follow status in the Ctrl+P palette, and Settings → Appearance): <kbd>smart</kbd> (the default) follows streamed replies, tool cards and activity updates only while you are near the bottom and announces them with the <em>New activity ▼</em> pill when you are scrolled up, <kbd>always</kbd> scrolls to every update even while you read further up (choosing it jumps to the latest at once), and <kbd>never</kbd> never scrolls for an update; bare <kbd>/follow</kbd> or <kbd>status</kbd> only reports, already-set is named. Every verb acts <strong>immediately mid-turn</strong> and beside a waiting permission prompt without answering it. Display only — nothing is sent to a model, stored in a session or changed in the project; your own prompt, opening a session, the Latest pill and <kbd>/jump latest</kbd> still jump in every mode, and terminal output keeps its own scrolling either way. Stored locally as <kbd>boc.followMode</kbd> like the theme (DEMO persists nothing), an unknown argument refuses without being repeated, and a custom Markdown <kbd>/follow</kbd> still wins</span></li>
+        <li><kbd>/density [status|compact|comfortable|spacious|toggle]</kbd> <span>Interface density (also Interface density: Compact / Comfortable / Spacious and Density status in the Ctrl+P palette, and Settings → Appearance): <kbd>compact</kbd> tightens sidebar rows, transcript gaps, message bubbles, tool heads and the composer so more fits on screen, <kbd>comfortable</kbd> (the default) is the spacing the app always had, and <kbd>spacious</kbd> gives the same places more air; bare <kbd>/density</kbd> or <kbd>status</kbd> only reports, <kbd>toggle</kbd> cycles compact, comfortable, spacious, already-set is named. Every verb acts <strong>immediately mid-turn</strong> and beside a waiting permission prompt without answering it. Display only — nothing is sent to a model, stored in a session or changed in the project; font sizes and line heights never move (<kbd>/zoom</kbd> scales those) and terminal and diff spacing keeps its own either way. Stored locally as <kbd>boc.density</kbd> like the theme (DEMO persists nothing), an unknown argument refuses without being repeated, and a custom Markdown <kbd>/density</kbd> still wins</span></li>
+        <li><kbd>/width [status|narrow|standard|wide|full|toggle]</kbd> <span>Transcript width (also Transcript width: Narrow / Standard / Wide / Full and Width status in the Ctrl+P palette, and Settings → Appearance): the centred reading column — messages, tool cards, the composer and the find/task bars — was fixed at 820px, so <kbd>narrow</kbd> is 640px for a shorter line, <kbd>standard</kbd> (the default) is the 820px column the app always had, <kbd>wide</kbd> is 1100px for code-heavy replies on a large monitor and <kbd>full</kbd> uses the whole pane (the existing side padding stays); bare <kbd>/width</kbd> or <kbd>status</kbd> only reports, <kbd>toggle</kbd> cycles narrow, standard, wide, full, already-set is named, and on a window narrower than the column every mode is capped by the pane. Every verb acts <strong>immediately mid-turn</strong> and beside a waiting permission prompt without answering it. Display only — nothing is sent to a model, stored in a session or changed in the project; font sizes and spacing never move and the sidebar, diff pane, terminal and dialogs keep their own widths either way. Stored locally as <kbd>boc.transcriptWidth</kbd> like the theme (DEMO persists nothing), an unknown argument refuses without being repeated, and a custom Markdown <kbd>/width</kbd> still wins</span></li>
+        <li><kbd>/motion [status|system|reduced|full|toggle]</kbd> <span>Motion (also Motion: System / Reduced / Full and Motion status in the Ctrl+P palette, and Settings → Appearance): animation used to follow the OS <kbd>prefers-reduced-motion</kbd> setting only, read once at load — now <kbd>system</kbd> (the default) follows the OS live, exactly as before, <kbd>reduced</kbd> turns the spinner, blinking streaming cursor, transitions, smooth scrolling and the typewriter reveal of a complete reply off in this app whatever the OS says, and <kbd>full</kbd> keeps them on in this app even if the OS asks to reduce (the OS setting itself is never changed); bare <kbd>/motion</kbd> or <kbd>status</kbd> only reports (including what the OS asks and whether motion is currently reduced), <kbd>toggle</kbd> cycles system, reduced, full, and already-set is named. Every verb acts <strong>immediately mid-turn</strong> and beside a waiting permission prompt without answering it. Display only — nothing is sent to a model, stored in a session or changed in the project; live token deltas still arrive as the provider sends them, the <kbd>/follow</kbd> scrolling decision is unchanged, and terminal and diff gain no animation either way. Stored locally as <kbd>boc.motion</kbd> like the theme (DEMO persists nothing), an unknown argument refuses without being repeated, and a custom Markdown <kbd>/motion</kbd> still wins</span></li>
+        <li><kbd>/contrast [status|system|standard|high|toggle]</kbd> <span>Contrast (also Contrast: System / Standard / High and Contrast status in the Ctrl+P palette, and Settings → Appearance): palette strength used to be fixed — the OS <kbd>prefers-contrast</kbd> setting was ignored, so text could neither be strengthened in this app nor kept standard in this app alone — now <kbd>system</kbd> (the default) follows the OS live, <kbd>standard</kbd> keeps the usual palette even if the OS asks for more, and <kbd>high</kbd> strengthens text, muted/faint text, borders, accent, status and diff colours and thickens the focus outline in this app in both themes (the OS setting itself is never changed); bare <kbd>/contrast</kbd> or <kbd>status</kbd> only reports (including what the OS asks and whether contrast is currently high), <kbd>toggle</kbd> cycles system, standard, high, and already-set is named. Every verb acts <strong>immediately mid-turn</strong> and beside a waiting permission prompt without answering it. Display only — nothing is sent to a model, stored in a session or changed in the project; the light/dark theme choice is separate, font sizes, spacing and layout never move, colours a terminal program emits itself are unchanged (only its default text/background strengthen), and an OS forced-colors mode still overrides the palette either way. Stored locally as <kbd>boc.contrast</kbd> like the theme (DEMO persists nothing), an unknown argument refuses without being repeated, and a custom Markdown <kbd>/contrast</kbd> still wins</span></li>
+        <li><kbd>Stop</kbd> <span>Stop the running turn: the in-flight provider/tool call is dropped, your prompt stays saved and continuable, completed tool effects are not rolled back, and a partial reply is not saved as a finished message</span></li>
+        <li><kbd>Enter</kbd> <span>Send · <kbd>Shift+Enter</kbd> new line · while a turn runs, Enter <strong>queues</strong> your next prompt instead (Send becomes Queue; queued prompts send one by one when the turn finishes, can be edited back into the composer or removed, and are held — not auto-sent — if you stop the turn or it fails; <kbd>/queue</kbd> manages them by typing; in-memory only, never stored). <kbd>/sendkey ctrl-enter</kbd> swaps this: Enter becomes a new line and only Ctrl/Cmd+Enter sends or queues</span></li>
+        <li><kbd>/sendkey [status|enter|ctrl-enter|toggle]</kbd> <span>Send key (also Send key: Enter / Ctrl+Enter and Send key status in the Ctrl+P palette, and Settings → Appearance): which key sends a prompt used to be fixed — plain Enter always sent (or queued mid-turn), so one stray Enter halfway through a long prompt sent it unfinished — now <kbd>enter</kbd> (the default) is exactly that old behaviour (Enter sends/queues, Shift+Enter new line, Ctrl/Cmd+Enter also sends) and <kbd>ctrl-enter</kbd> makes Enter and Shift+Enter new lines with only Ctrl/Cmd+Enter sending/queueing; bare <kbd>/sendkey</kbd> or <kbd>status</kbd> only reports, <kbd>toggle</kbd> flips, and already-set is named. Every verb acts <strong>immediately mid-turn</strong> and beside a waiting permission prompt without answering it; the running turn and queued prompts are unaffected. Composer only — the Send/Queue button works the same in both modes, an open slash or @mention menu still takes Enter/Tab to pick (picking fills the composer, it never sends), an Enter confirming an IME composition candidate neither sends nor picks in either mode, and Enter in the terminal, find bar, palette and dialogs is unchanged. Stored locally as <kbd>boc.sendKey</kbd> like the theme (DEMO persists nothing), an unknown argument refuses without being repeated, and a custom Markdown <kbd>/sendkey</kbd> still wins</span></li>
+        <li><kbd>/linenumbers [status|on|off|toggle]</kbd> <span>Line numbers (also Line numbers: On / Off and Line numbers status in the Ctrl+P palette, and Settings → Appearance): code blocks in the transcript had no numbers, so a line the agent named meant counting by eye — now <kbd>off</kbd> (the default) is exactly that old behaviour and <kbd>on</kbd> shows a number gutter beside each block, blocks already on screen included; bare <kbd>/linenumbers</kbd> or <kbd>status</kbd> only reports, <kbd>toggle</kbd> flips, and already-set is named. Every verb acts <strong>immediately mid-turn</strong> and beside a waiting permission prompt without answering it; the running turn and queued prompts are unaffected. Display only — the numbers sit beside the code, never inside it, so Copy, selection and find-in-session never include them; the diff pane and hunk review keep their own old/new numbers either way, tool-card output and the terminal gain none, and with <kbd>/wrap</kbd> on a wrapped line takes extra rows so later numbers count logical lines rather than aligning row for row. Stored locally as <kbd>boc.lineNumbers</kbd> like the theme (DEMO persists nothing), an unknown argument refuses without being repeated, and a custom Markdown <kbd>/linenumbers</kbd> still wins</span></li>
+        <li><kbd>/tabsize [status|2|4|8|toggle]</kbd> <span>Tab size (also Tab size: 2 / 4 / 8 and Tab size status in the Ctrl+P palette, and Settings → Appearance): a tab character rendered at the browser's fixed 8 columns, so tab-indented code (Go, Makefiles, much C) sprawled across the transcript, the diff pane and tool output — now <kbd>8</kbd> (the default) is exactly that old width and <kbd>4</kbd> or <kbd>2</kbd> narrows it on every code surface, blocks already on screen included; bare <kbd>/tabsize</kbd> or <kbd>status</kbd> only reports, <kbd>toggle</kbd> cycles 2, 4, 8, and already-set is named. Every verb acts <strong>immediately mid-turn</strong> and beside a waiting permission prompt without answering it; the running turn and queued prompts are unaffected. Display only — the tab characters in the text are never rewritten, so Copy, selection, exports and files keep real tabs, and a tab still aligns to the next tab stop, so one after text spans fewer columns than the full size. Stored locally as <kbd>boc.tabSize</kbd> like the theme (DEMO persists nothing), an unknown argument refuses without being repeated, and a custom Markdown <kbd>/tabsize</kbd> still wins</span></li>
+        <li><kbd>/spellcheck [status|system|on|off|toggle]</kbd> <span>Composer spellcheck (also Spellcheck: System / On / Off and Spellcheck status in the Ctrl+P palette, and Settings → Appearance): the composer carried no spellcheck attribute, so whether identifiers, paths and flags in a prompt collected red squiggles was whatever the platform default happened to be — now <kbd>system</kbd> (the default) keeps the attribute absent, exactly as before, so the platform decides, <kbd>on</kbd> sets it true to force checking for prose and <kbd>off</kbd> sets it false so code-heavy prompts stop collecting squiggles; bare <kbd>/spellcheck</kbd> or <kbd>status</kbd> only reports, <kbd>toggle</kbd> cycles system, on, off, and already-set is named. Every verb acts <strong>immediately mid-turn</strong> and beside a waiting permission prompt without answering it; the running turn and queued prompts are unaffected. Composer only — the terminal, find bar, palette and key fields keep their own <kbd>spellcheck=false</kbd> either way, this sets the attribute and nothing more: the dictionary, language and squiggle rendering are the platform's, this app provides none and corrects nothing, so the text typed and sent is unchanged, and when a platform rechecks text already typed is its business. Stored locally as <kbd>boc.spellcheck</kbd> like the theme (DEMO persists nothing), an unknown argument refuses without being repeated, and a custom Markdown <kbd>/spellcheck</kbd> still wins</span></li>
+        <li><kbd>/autocorrect [status|system|on|off|toggle]</kbd> <span>Composer autocorrect (also Autocorrect: System / On / Off and Autocorrect status in the Ctrl+P palette, and Settings → Appearance): spellcheck (round 194) only marks text, but the composer carried no <kbd>autocorrect</kbd> or <kbd>autocapitalize</kbd> attribute, so on a platform or keyboard that corrects as you type an identifier, path or flag could be silently rewritten or capitalised before it was ever sent — now <kbd>system</kbd> (the default) keeps both attributes absent, exactly as before, so the platform decides, <kbd>on</kbd> sets them <kbd>on</kbd>/<kbd>sentences</kbd> to ask for correction for prose and <kbd>off</kbd> sets them <kbd>off</kbd>/<kbd>none</kbd> so code-heavy prompts are left as typed; bare <kbd>/autocorrect</kbd> or <kbd>status</kbd> only reports, <kbd>toggle</kbd> cycles system, on, off, and already-set is named. Every verb acts <strong>immediately mid-turn</strong> and beside a waiting permission prompt without answering it; the running turn and queued prompts are unaffected. Composer only — the terminal, find bar, palette and key fields are unchanged either way, <kbd>/spellcheck</kbd> is separate (off here does not stop squiggles), and this sets the two attributes and nothing more: <kbd>autocorrect</kbd> is non-standard, some engines and desktop keyboards ignore it and correct nothing either way, this app itself never rewrites text, changing the setting never undoes a correction already made, and text already typed or sent is untouched. Stored locally as <kbd>boc.autocorrect</kbd> like the theme (DEMO persists nothing), an unknown argument refuses without being repeated, and a custom Markdown <kbd>/autocorrect</kbd> still wins</span></li>
+        <li><kbd>/autocomplete [status|system|on|off|toggle]</kbd> <span>Composer autocomplete (also Autocomplete: System / On / Off and Autocomplete status in the Ctrl+P palette, and Settings → Appearance): autocorrect (round 195) stops a platform rewriting text, but the composer carried no <kbd>autocomplete</kbd> attribute, so whether the platform may offer or remember form-history suggestions for a prompt — which can hold a secret — was its default, with no way to ask it not to — now <kbd>system</kbd> (the default) keeps the attribute absent, exactly as before, so the platform decides, <kbd>on</kbd> sets it <kbd>on</kbd> to ask it to allow suggestions and <kbd>off</kbd> sets it <kbd>off</kbd> to ask it not to offer or remember them; bare <kbd>/autocomplete</kbd> or <kbd>status</kbd> only reports, <kbd>toggle</kbd> cycles system, on, off, and already-set is named. Every verb acts <strong>immediately mid-turn</strong> and beside a waiting permission prompt without answering it; the running turn and queued prompts are unaffected. Composer only — the terminal, find bar, palette and key fields keep their own setting either way, this app's own slash-command and <kbd>@file</kbd> menus are separate (off here does not touch them), and this sets the one attribute and nothing more: some engines ignore <kbd>autocomplete</kbd> on a textarea entirely and suggest or remember nothing either way, a platform may still keep history it saved before, changing the setting never deletes suggestions or form history already saved, and text already typed or sent is untouched. Stored locally as <kbd>boc.autocomplete</kbd> like the theme (DEMO persists nothing), an unknown argument refuses without being repeated, and a custom Markdown <kbd>/autocomplete</kbd> still wins</span></li>
+        <li><kbd>/fontsize [status|small|standard|large|xlarge|toggle]</kbd> <span>Reading font size (also Font size: Small / Standard / Large / Extra large and Font size status in the Ctrl+P palette, and Settings → Appearance): zoom (round 184) scales the whole interface and density (round 187) only respaces it, so reading a long reply larger meant enlarging the sidebar and every control with it — now <kbd>standard</kbd> (the default) keeps message and composer text at 14px and code at 12.5px, exactly as before, <kbd>small</kbd> is 13px, <kbd>large</kbd> 15.5px and <kbd>xlarge</kbd> 17px for the transcript body, thinking text, transcript code and the composer; bare <kbd>/fontsize</kbd> or <kbd>status</kbd> only reports, <kbd>toggle</kbd> cycles small, standard, large, xlarge, and already-set is named. Every verb acts <strong>immediately mid-turn</strong> and beside a waiting permission prompt without answering it; the running turn and queued prompts are unaffected. Reading text only — the sidebar, top bar, tool cards, diff, terminal, palette and Settings keep their sizes either way (<kbd>/zoom</kbd> scales the whole interface instead), display only so the text, what Copy copies and what is sent to a model are unchanged, and a larger size can rewrap lines and move the scroll position. Stored locally as <kbd>boc.fontSize</kbd> like the theme (DEMO persists nothing), an unknown argument refuses without being repeated, and a custom Markdown <kbd>/fontsize</kbd> still wins</span></li>
+        <li><kbd>/lineheight [status|compact|standard|relaxed|toggle]</kbd> <span>Reading line height (also Line height: Compact / Standard / Relaxed and Line height status in the Ctrl+P palette, and Settings → Appearance): font size (round 198) sizes the reading text and density (round 187) respaces the chrome, but the space between lines of a long reply was fixed — now <kbd>standard</kbd> (the default) keeps message text at 1.65 line height and code and composer at 1.55, exactly as before, <kbd>compact</kbd> is 1.45 and <kbd>relaxed</kbd> is 1.9 for the transcript body, thinking text, transcript code and the composer; bare <kbd>/lineheight</kbd> or <kbd>status</kbd> only reports, <kbd>toggle</kbd> cycles compact, standard, relaxed, and already-set is named. Every verb acts <strong>immediately mid-turn</strong> and beside a waiting permission prompt without answering it; the running turn and queued prompts are unaffected. Reading lines only — font sizes, the sidebar, top bar, tool cards, diff, terminal, palette and Settings keep their spacing either way (<kbd>/density</kbd> respaces the chrome, <kbd>/fontsize</kbd> sizes the text instead), display only so the text, what Copy copies and what is sent to a model are unchanged, paragraph margins do not move, and a taller spacing makes the transcript longer and can move the scroll position. Stored locally as <kbd>boc.lineHeight</kbd> like the theme (DEMO persists nothing), an unknown argument refuses without being repeated, and a custom Markdown <kbd>/lineheight</kbd> still wins</span></li>
+        <li><kbd>/font [status|sans|serif|mono|toggle]</kbd> <span>Reading font (also Font: Sans / Serif / Mono and Font status in the Ctrl+P palette, and Settings → Appearance): font size (round 198) sizes the reading text and line height (round 199) spaces its lines, but its face was fixed — now <kbd>sans</kbd> (the default) is the stack the app always had, exactly as before, <kbd>serif</kbd> is a system serif stack and <kbd>mono</kbd> is the code monospace stack, for the transcript body, thinking text and the composer; bare <kbd>/font</kbd> or <kbd>status</kbd> only reports, <kbd>toggle</kbd> cycles sans, serif, mono, and already-set is named. Every verb acts <strong>immediately mid-turn</strong> and beside a waiting permission prompt without answering it; the running turn and queued prompts are unaffected. Reading text only — code keeps its monospace face and the sidebar, top bar, tool cards, diff, terminal, palette and Settings keep theirs either way (<kbd>/fontsize</kbd> sizes the text, <kbd>/lineheight</kbd> spaces its lines instead), display only so the text, what Copy copies and what is sent to a model are unchanged, and a wider face can rewrap lines and move the scroll position. System font stacks only — nothing is downloaded, the exact face is whatever the OS provides, and a script with no glyph in the stack falls back per character. Stored locally as <kbd>boc.readingFont</kbd> like the theme (DEMO persists nothing), an unknown argument refuses without being repeated, and a custom Markdown <kbd>/font</kbd> still wins</span></li>
+        <li><kbd>/paragraph [status|compact|standard|relaxed|toggle]</kbd> <span>Paragraph spacing (also Paragraph spacing: Compact / Standard / Relaxed and Paragraph spacing status in the Ctrl+P palette, and Settings → Appearance): line height (round 199) spaces the lines within a paragraph and density (round 187) respaces the chrome, but the gap between paragraphs of a long reply was fixed — now <kbd>standard</kbd> (the default) keeps the 10px gap after each transcript paragraph and list, exactly as before, <kbd>compact</kbd> is 5px and <kbd>relaxed</kbd> is 18px; bare <kbd>/paragraph</kbd> or <kbd>status</kbd> only reports, <kbd>toggle</kbd> cycles compact, standard, relaxed, and already-set is named. Every verb acts <strong>immediately mid-turn</strong> and beside a waiting permission prompt without answering it; the running turn and queued prompts are unaffected. Transcript paragraphs and lists only — headings, code blocks, thinking text, the composer, sidebar, top bar, tool cards, diff, terminal, palette and Settings keep their margins either way (<kbd>/lineheight</kbd> spaces lines within a paragraph, <kbd>/density</kbd> respaces the chrome instead), the last paragraph of a message still carries no bottom margin, display only so the text, what Copy copies and what is sent to a model are unchanged, and a taller gap lengthens the transcript and can move the scroll position. Stored locally as <kbd>boc.paragraphSpacing</kbd> like the theme (DEMO persists nothing), an unknown argument refuses without being repeated, and a custom Markdown <kbd>/paragraph</kbd> still wins</span></li>
+        <li><kbd>/codesize [status|small|standard|large|xlarge|toggle]</kbd> <span>Code size (also Code size: Small / Standard / Large / Extra large and Code size status in the Ctrl+P palette, and Settings → Appearance): reading font size (round 198) sizes the reading text and the base code size together, so code could not be made larger or smaller on its own — now <kbd>standard</kbd> (the default) keeps transcript code at 100% of that base size, exactly as before, <kbd>small</kbd> is 88%, <kbd>large</kbd> is 112% and <kbd>xlarge</kbd> is 125% for transcript code blocks, inline code and the line-number gutter; bare <kbd>/codesize</kbd> or <kbd>status</kbd> only reports, <kbd>toggle</kbd> cycles small, standard, large, xlarge, and already-set is named. Every verb acts <strong>immediately mid-turn</strong> and beside a waiting permission prompt without answering it; the running turn and queued prompts are unaffected. Transcript code only — reading text, thinking text, the composer, sidebar, top bar, tool cards, diff, terminal, palette and Settings keep their sizes either way (<kbd>/fontsize</kbd> sets the base size this scales, <kbd>/zoom</kbd> scales the whole interface instead), display only so the code, what Copy copies and what is sent to a model are unchanged, and a larger scale can rewrap wrapped lines, widen sideways scrolling and move the scroll position. Stored locally as <kbd>boc.codeSize</kbd> like the theme (DEMO persists nothing), an unknown argument refuses without being repeated, and a custom Markdown <kbd>/codesize</kbd> still wins</span></li>
+        <li><kbd>/headings [status|standard|large|xlarge|toggle]</kbd> <span>Heading size (also Headings: Standard / Large / Extra large and Headings status in the Ctrl+P palette, and Settings → Appearance): transcript Markdown headings rendered at the reading text size at both levels, so a long reply's sections were separated by weight alone — now <kbd>standard</kbd> (the default) keeps top-level (<kbd>#</kbd>/<kbd>##</kbd>) and sub-level (<kbd>###</kbd>/<kbd>####</kbd>) headings at 100% of the reading text size, exactly as before, <kbd>large</kbd> is top-level 118% and sub-level 108% and <kbd>xlarge</kbd> is 135% and 118%; bare <kbd>/headings</kbd> or <kbd>status</kbd> only reports, <kbd>toggle</kbd> cycles standard, large, xlarge, and already-set is named. Every verb acts <strong>immediately mid-turn</strong> and beside a waiting permission prompt without answering it; the running turn and queued prompts are unaffected. Transcript Markdown headings only — deeper than <kbd>####</kbd> is not rendered as a heading by this app, and body text, thinking text, your own prompts (plain text), the composer, sidebar, top bar, tool cards, diff, terminal, palette and Settings keep their sizes either way (<kbd>/fontsize</kbd> sets the base size this scales, <kbd>/paragraph</kbd> gaps paragraphs, not headings), heading margins, weight and face never move, display only so the text, what Copy copies and what is sent to a model are unchanged, and a larger scale can rewrap a long heading and move the scroll position. Stored locally as <kbd>boc.headings</kbd> like the theme (DEMO persists nothing), an unknown argument refuses without being repeated, and a custom Markdown <kbd>/headings</kbd> still wins</span></li>
+        <li><kbd>Latest ▼</kbd> <span>In smart follow mode (the default) scrolling up to read is never overridden while a turn runs: streamed replies, tool cards and activity updates stay below, and a <em>New activity ▼</em> pill appears over the transcript — click it (or use Jump to latest in the palette, or type <kbd>/jump</kbd>) to return to the bottom. Sending your own prompt still jumps to it; <kbd>/follow always</kbd> locks scrolling on and <kbd>/follow never</kbd> opts out entirely</span></li>
+        <li><kbd>Alt+↑ / Alt+↓</kbd> <span>Step to the previous / next prompt in this session (also in the Ctrl+P palette, or <kbd>/jump prev</kbd> / <kbd>/jump next</kbd>): the landed prompt is outlined and its position announced; at either end it says so instead of wrapping. Plain ↑ / ↓ in the composer still recall prompt history. Display only, nothing is stored</span></li>
+        <li><kbd>Alt+Shift+↓ / ↑ / ← / →</kbd> <span>Navigate subagent child sessions: first child / parent session / previous / next sibling (the child-session bar above the transcript shows where you are)</span></li>
+        <li><kbd>Ctrl+Alt+↑ / Ctrl+Alt+↓</kbd> <span>Step to the previous / next session in sidebar order (also in the Ctrl+P palette), wrapping at either end: hidden archived sessions are skipped (<kbd>/archived show</kbd> expands that section so they join the cycle), your per-session draft swaps with you, and the landed session is announced. Inert while a turn runs or a dialog is open. Alt+↑ / Alt+↓ alone still step between prompts in this session</span></li>
+        <li><kbd>/delete</kbd> <span>Delete this session from the composer (also in the Ctrl+P palette): bare <kbd>/delete</kbd> asks first with Cancel focused and waits for a running turn; <kbd>/delete status</kbd> (also <kbd>report</kbd>; palette Delete status) only reports what a delete would remove — stored message/prompt counts, task list and recorded usage going too (usage not counted), draft and staged images dropped, project files untouched, worktree checkout/branch staying on disk, the next session that would open, and whether this build can delete at all (unprobed is never claimed) — opening no confirm and deleting nothing, and acts <strong>immediately mid-turn</strong> like <kbd>/fork status</kbd> as a labelled snapshot of the stored history at that moment (the running turn may add messages, queued prompts are not in the counts and stay bound to this session). Any other word refuses without being repeated (another session is a sidebar job); queued prompts bound to the session are named in the confirm and dropped only if you confirm. It cannot be undone — <kbd>/archive</kbd> is the reversible way to put a session away</span></li>
+        <li><kbd>/pin · /archive</kbd> <span>Organise this session from the composer (also in the Ctrl+P palette, labels following its state, plus Pin/archive status): <kbd>/pin</kbd> / <kbd>/unpin</kbd> / <kbd>/archive</kbd> / <kbd>/unarchive</kbd> apply to the current session only and are explicit — <kbd>/pin</kbd> on a pinned session says so instead of unpinning it. Each also takes <kbd>status</kbd> (also <kbd>report</kbd>): <kbd>/archive status</kbd> reports the loaded pin/archive state, what the bare verb would do (pinning unarchives, archiving unpins and switches to the next active session — named — never both, nothing is deleted), the loaded pinned/archived counts and whether this build can organise at all (unprobed is never claimed), changing nothing, and acts <strong>immediately mid-turn</strong> like <kbd>/delete status</kbd> as a labelled snapshot of the loaded state (queued prompts are unaffected and stay bound to this session). Bare <kbd>/pin</kbd>, <kbd>/unpin</kbd> and <kbd>/unarchive</kbd> act immediately mid-turn too, because this session stays open; bare <kbd>/archive</kbd> waits, because archiving switches away from the running turn. Any other word refuses without being repeated (another session is a sidebar job). The sidebar buttons still organise any session; <kbd>/archived</kbd> shows or hides the archived section itself and <kbd>/pinned</kbd> lists the pinned sessions</span></li>
+        <li><kbd>Copy</kbd> <span>Hover (or keyboard-focus) any message for its <strong>Copy</strong> button: a reply copies as raw Markdown with reasoning excluded, your prompt copies exactly as typed with attached images excluded — any message, not just the last reply (<kbd>/copy</kbd> stays the last-reply shortcut; <kbd>/copy reply &lt;n&gt;</kbd> / <kbd>/copy prompt &lt;n&gt;</kbd> copy a named one by typing, <kbd>/copy status</kbd> counts them). An empty or still-streaming bubble has no Copy until its text is final, and is not counted as a reply</span></li>
+        <li><kbd>Drafts</kbd> <span>Unsent composer text and staged images belong to their session: switching sessions stashes the draft (sidebar shows a <em>draft</em> badge) and restores it when you come back, so a draft cannot be sent into the wrong session. In-memory only, never stored — drafts are gone on restart, and deleting a session deletes its draft</span></li>
+        <li><kbd>↑ / ↓</kbd> <span>Recall earlier prompts in the composer (caret on the first/last line; ↓ past the newest restores your unsent draft; history is in-memory only, never stored; <kbd>/history [status|clear|remove &lt;n&gt;]</kbd> manages it)</span></li>
+        <li><kbd>Shift+Tab</kbd> <span>Toggle Plan / Build mode (in the composer; <kbd>/mode toggle</kbd> too, bare <kbd>/mode</kbd> reports which is in force)</span></li>
+        <li><kbd>@</kbd> <span>Attach a project file as context (type to filter, Enter to pick)</span></li>
+        <li><kbd>/name</kbd> <span>Type / at the start of the composer to autocomplete built-ins (/new /models /sessions /resume /plan /build /undo /redo /diff /terminal /mcp /export /settings /help /retry /edit /fork /rename /usage /cost /theme /copy /init /thinking /compact /details /find /remember /connect /variant /effort /language /lang /pin /unpin /archive /unarchive /delete /stop /permissions /tasks /todos /search /sidebar /project /folder /worktree /worktrees /queue /attach /history /notify /tray /update /updates /setup /wizard /onboarding /voice /status /mode /context /drafts /jump /archived /pinned) and Markdown custom/plugin commands together — arrows move, Enter/Tab fills the composer (never runs it), Esc closes; custom wins on a name clash; // escapes to a literal prompt</span></li>
+        <li><kbd>/compact [preview] [keep &lt;n&gt;]</kbd> <span>Summarize this session's older history now: preview + confirm, system messages and the most recent messages stay verbatim — bare <kbd>/compact</kbd> keeps 6, <kbd>/compact keep &lt;n&gt;</kbd> keeps &lt;n&gt; (0 keeps none of the non-system history; at most 1000), and <kbd>/compact preview [keep &lt;n&gt;]</kbd> only reports the exact counts and changes nothing. The summary is offline/extractive (no model contacted, nothing billed); the tail may grow past &lt;n&gt; so it never starts with an orphan tool result, and the confirm names the real count; automatic compaction past a context threshold still happens on its own. Preview (also <kbd>status</kbd>/<kbd>report</kbd>) acts <strong>immediately mid-turn</strong> like <kbd>/remember status</kbd> as a labelled snapshot of the stored history at that moment — the running turn may add messages or auto-compact before it finishes, and queued prompts are not in the counts; applying still waits, because it rewrites stored history under the running agent</span></li>
+        <li><kbd>/retry [status]</kbd> <span>Discard the reply and re-run your latest prompt (same as its Regenerate button; also <kbd>report</kbd>; palette Retry status): <kbd>/retry status</kbd> only reports what bare <kbd>/retry</kbd> would discard — the stored messages after the latest prompt by kind, its length and attached images (prompt text never repeated), the model/mode/variant selection in force, staged images staying staged, validation-before-discard and what discarding does not undo (file edits, commands, recorded usage, task list) and whether this build can regenerate at all (unprobed is never claimed) — discarding nothing and contacting no model, and acts <strong>immediately mid-turn</strong> like <kbd>/delete status</kbd> as a labelled snapshot of the stored history (queued prompts unaffected, not counted, staying bound to this session; a waiting permission prompt is not answered); bare <kbd>/retry</kbd> still waits for a running turn, an open prompt editor refuses it, and any other word refuses without being repeated (change the prompt with <kbd>/edit</kbd>); <kbd>/edit [prompt &lt;n&gt;]</kbd> opens that prompt's inline editor instead (bare edits the latest; first prompt is 1, the <kbd>/jump prompt &lt;n&gt;</kbd> numbering; also Edit latest prompt / Edit prompt… in the Ctrl+P palette) — opening it changes nothing, Cancel or Esc keeps the transcript as it was, and only Save &amp; re-run discards everything after that prompt and re-runs it in the current mode, attached images kept as-is; replacement text goes in the editor, not after <kbd>/edit</kbd> (words there refuse without being repeated), one editor at a time, and opening waits for a running turn; <kbd>/edit status [prompt &lt;n&gt;]</kbd> (also <kbd>report</kbd>, or <kbd>/edit prompt &lt;n&gt; status</kbd>; palette Edit status) only reports what saving that prompt's edit would discard — the stored messages after it by kind, later prompts included, its length and attached images (prompt text never repeated; empty replacement text allowed only with images, staged images staying staged), the model/mode/variant selection in force, validation-before-discard and what discarding does not undo (file edits, commands, recorded usage, task list) and whether this build can edit at all (unprobed is never claimed) — opening and changing nothing and contacting no model, and acts <strong>immediately mid-turn</strong> like <kbd>/retry status</kbd> as a labelled snapshot of the stored history (queued prompts unaffected, not counted, staying bound to this session; an open prompt editor is reported and not touched, a waiting permission prompt is not answered); <kbd>/fork [title]</kbd> branches this session and opens the fork, and <kbd>/fork prompt &lt;n&gt; [title]</kbd> branches from that prompt's exchange instead (first prompt is 1, the <kbd>/jump prompt &lt;n&gt;</kbd> numbering; later messages stay only in the original, a truncated fork carries no task list, recorded usage is never copied, and a boundary stranding a tool call without its result is refused; <kbd>/fork -- [title]</kbd> takes a title starting with “prompt” or “status”); <kbd>/fork status</kbd> (also <kbd>report</kbd>; palette Fork status) only reports what a fork would copy — stored message/prompt counts, task-list and usage rules, pin/archive not inherited, worktree sharing, and whether this build can fork at all (unprobed is never claimed) — creating and opening nothing, and acts <strong>immediately mid-turn</strong> like <kbd>/compact preview</kbd> as a labelled snapshot of the stored history at that moment (the running turn may add messages, queued prompts are not copied and stay bound to this session); <kbd>/rename [status|&lt;title&gt;]</kbd> renames this session (also <kbd>report</kbd>; palette Rename status; <kbd>/rename -- status</kbd> titles it “status”, and <kbd>/rename status please</kbd> titles it that): <kbd>/rename status</kbd> reports the loaded title, its length of 200, the pin/archive state, the organisation-only rules (no sidebar reorder, no stale-session inactivity clock reset, messages/task list/usage/project/worktree untouched, this session stays open) and whether this build can rename at all (unprobed is never claimed), changing nothing, and both status and a title act <strong>immediately mid-turn</strong> like <kbd>/pin</kbd> as a labelled snapshot of the loaded title (queued prompts are unaffected and stay bound to this session; the running turn, its prompt, model and mode are untouched; an open sidebar rename refuses a typed rename and a waiting permission prompt is not answered). Titles are trimmed, one line, 200 characters max counted as characters, refused not truncated; the same title says so and calls nothing, and another session is a sidebar job — retry, opening an editor and forking itself wait for a running turn to finish</span></li>
+        <li><kbd>/usage [status|show|hide|close]</kbd> <span>Report, show or hide token usage &amp; cost from the composer (alias <kbd>/cost</kbd>; also Token usage &amp; cost / Usage status in the Ctrl+P palette): <kbd>/usage status</kbd> reports the loaded session and all-session totals, model/recent counts and unknown-pricing calls in the summary <strong>already loaded</strong> — it opens, closes, refreshes and changes nothing, a summary never loaded is reported as exactly that, not as proof no usage is recorded, an older shell without the command reports unavailable, not empty, a step still running is not in the numbers until it is recorded and the panel refreshes, and cost sums known-pricing calls only, unknown pricing counted and never guessed; <kbd>/usage show</kbd> opens the panel explicitly and refreshes it (bare <kbd>/usage</kbd> still opens it too) — the panel's Stats slice mirrors <code>boc stats</code> (all time / today UTC / 7 / 30 UTC calendar days, optionally this project only with its worktree sessions; status reports a loaded slice loaded-only and never loads one), <kbd>/usage hide</kbd> / <kbd>/usage close</kbd> put it away and <strong>change no recorded usage</strong> (hiding twice says already hidden). Only the exact single words are verbs; an unknown word refuses without being repeated. Status and hide act <strong>immediately mid-turn</strong> like <kbd>/settings status</kbd>, because checking spend is what you do while a turn runs; bare and show open the modal, so they wait with their text kept, and none answers a waiting permission prompt; DEMO uses mock usage; a custom Markdown <kbd>/usage</kbd> or <kbd>/cost</kbd> still wins for its own name</span></li>
+        <li><kbd>/theme [status|toggle|system|light|dark]</kbd> <span>Sets the theme: bare <kbd>/theme</kbd> toggles light/dark and pins that explicit preference, <kbd>system</kbd> follows the OS live, <kbd>status</kbd> reports the preference and what it currently resolves to, changing nothing (the terminal panel stays dark in both themes; every verb works immediately mid-turn, an unknown word refuses without being repeated, DEMO persists nothing, a custom Markdown <kbd>/theme</kbd> still wins); <kbd>/copy [reply &lt;n&gt;|prompt &lt;n&gt;|status]</kbd> copies a message: bare the last reply as raw Markdown (reasoning not included, waits while a reply streams), <kbd>reply &lt;n&gt;</kbd> that reply, <kbd>prompt &lt;n&gt;</kbd> that prompt exactly as typed (attached images excluded; first is 1, the <kbd>/jump prompt</kbd> numbering), <kbd>status</kbd> counts what can be reached — numbered copies and status work mid-turn, a bare number refuses as ambiguous — all local, never sent to the model, and a custom Markdown command with the same name still wins</span></li>
+        <li><kbd>/remember [status|note]</kbd> <span>Memory from the composer (also Memory status / Add a memory note… in the Ctrl+P palette): <kbd>/remember status</kbd> (also <kbd>report</kbd>) reports the memory files in the listing already loaded here — project/user counts and characters — and writes nothing; it reads nothing from disk, so an unloaded listing claims no count, and note text, previews and paths are never repeated (Settings → Project context shows those; <kbd>/context refresh</kbd> re-discovers). Status acts <strong>immediately mid-turn</strong> like <kbd>/export status</kbd>, and queued prompts are unaffected and not saved to memory. Saving still waits mid-turn, because a note saved now could not join the running turn’s already-built context. A note saves one durable fact: project memory by default, <kbd>/remember --user [note]</kbd> for all projects, <kbd>--project</kbd> explicit. Typing it yourself is the consent — no model turn, no permission prompt, works in Plan mode (the agent’s own <code>remember</code> tool still asks first). Only the exact single words <kbd>status</kbd>/<kbd>report</kbd> are verbs, so <kbd>/remember status please</kbd> saves that note and <kbd>/remember -- status</kbd> saves the one-word note. Scope flags count only at the start, so a note mentioning <kbd>--locked</kbd> keeps its words; an unknown leading flag refuses instead of being saved, and <kbd>/remember -- [note]</kbd> saves a note starting with a <kbd>--word</kbd>. 1000 characters max, an exact repeat is not duplicated, and no secrets — memory is plain Markdown; a custom Markdown <kbd>/remember</kbd> still wins</span></li>
+        <li><kbd>/connect [status|provider]</kbd> <span>Report provider key presence, or jump to a provider's API-key field in Settings (also Connect a provider… / Provider key status in the Ctrl+P palette): <kbd>/connect status</kbd> (also <kbd>report</kbd>) asks the local backend for <strong>key presence only</strong> — which of the 5 named providers have a usable key (keyring/config/env), the custom endpoint's configured/has-key state checked separately because the named list does not cover it, and how many API-key fields hold typed-but-unsaved text, counted by presence only — opening nothing, contacting no provider and changing nothing, so a typed-but-unsaved key stays exactly where it is (opening Settings rebuilds the fields and discards it); no key value is read back or repeated, presence is <strong>not proof</strong> the provider will accept the key, that quota remains, or that models will load, and an older shell without the command reports unavailable, not no key saved. <kbd>/connect experiential-labs</kbd>, <kbd>inferway</kbd>, <kbd>uncensoredlabs</kbd>, <kbd>opencode-zen</kbd>, <kbd>openrouter</kbd>, <kbd>custom</kbd> for the endpoint form, <kbd>mcp</kbd> for the MCP catalog; no argument opens the API keys section. Opening only opens the field — saving the key (OS keyring) or setting the provider's env var is what connects. Only the exact single words are verbs; an unrecognised argument refuses without being repeated and checks nothing, in case it was a pasted key: never paste a key in the composer. Status acts <strong>immediately mid-turn</strong> like <kbd>/usage status</kbd>; bare and a provider/mcp name open a modal, so they wait with their text kept, and none answers a waiting permission prompt; DEMO uses mock key presence; a custom Markdown <kbd>/connect</kbd> still wins</span></li>
+        <li><kbd>/variant [status|level|default]</kbd> <span>Reasoning effort for turns from this app (alias <kbd>/effort</kbd>; also the <strong>Reasoning</strong> picker beside the model, and Reasoning effort status in the Ctrl+P palette): <kbd>/variant minimal|low|medium|high|max</kbd>, <kbd>/variant default</kbd> sends no UI choice so <code>reasoning_effort</code> in <code>config.json</code> (or the provider default) applies, and bare or <kbd>/variant status</kbd> reports the current choice. Status only reports the choice already here — it reads no config file (so it cannot name a configured level, and never guesses one), contacts no provider and changes nothing. A level overrides config, is remembered in this app, and applies to the next send/edit/regenerate turn; every verb acts <strong>immediately mid-turn</strong> like <kbd>/model</kbd> — the running turn keeps the effort it started with, and queued prompts do not capture an effort, they use the choice in force when they send. <strong>Experiential Labs variants are low/high/max only</strong> — minimal/medium are disabled for it, refused by name, and never mapped to another level; switching to it with one chosen resets to Default and says so. Unknown words refuse without being repeated. A non-reasoning model may ignore or reject the field, and what a level changes is the provider/model’s business; a custom Markdown <kbd>/variant</kbd> or <kbd>/effort</kbd> still wins for its own name</span></li>
+        <li><kbd>/language [status|en|ar]</kbd> <span>Interface language from the composer (alias <kbd>/lang</kbd>; also Settings → Language and Interface language status / per-language entries in the Ctrl+P palette): <kbd>/language ar</kbd> or <kbd>/language العربية</kbd> switches the chrome to Arabic right-to-left, <kbd>/language en</kbd> back to English, and bare <kbd>/language</kbd> or <kbd>/language status</kbd> reports the current language instead of toggling. Status only reports the choice already here — it reads no config file, contacts no provider, translates no transcript and changes nothing. Those are the only two languages — anything else refuses without being repeated, and <kbd>rtl</kbd>/<kbd>ltr</kbd> refuse because direction follows the language. Every verb acts <strong>immediately mid-turn</strong>: switching retranslates the chrome in place and does not change the running turn, its prompt, or the language its reply is written in, and queued prompts are not translated — they send exactly as typed. Chrome only: replies, tool output, session titles and the longer Settings explanations stay in their original language, and code, diffs and the terminal stay left-to-right. The choice is remembered in this app (<code>boc.locale</code>); a custom Markdown <kbd>/language</kbd> or <kbd>/lang</kbd> still wins for its own name</span></li>
+        <li><kbd>/settings [status|show|hide|close|section]</kbd> <span>Report, show, hide or open Settings at one section from the composer (also Open settings / Settings status in the Ctrl+P palette): <kbd>/settings status</kbd> reports whether Settings is open, its 11 sections, and how many API-key fields hold typed-but-unsaved text — counted <strong>by presence only, never repeated</strong> — opening, closing, reloading and changing nothing (opening reloads each section's data and rebuilds the key fields, discarding typed-but-unsaved keys, so status is how you check before that happens); <kbd>/settings show</kbd> opens it explicitly (bare <kbd>/settings</kbd> still opens it as left), <kbd>/settings hide</kbd> / <kbd>/settings close</kbd> put it away and <strong>change no setting</strong> (hiding twice says already hidden; typed-but-unsaved keys stay in the hidden form until reopening discards them, and the toast says so), and <kbd>/settings appearance|language|wizard|keys|custom|context|commands|permissions|desktop|updates|shortcuts</kbd> opens scrolled to that section instead of scrolling the whole page (aliases like <kbd>memory</kbd>/<kbd>skills</kbd>/<kbd>hooks</kbd> land on project context, <kbd>rules</kbd> on permission rules), and <kbd>/permissions</kbd> is the direct name for the permission rules. Opening a section changes nothing by itself — every change still goes through that section's own controls. Only the exact single words are verbs; an unknown section refuses without being repeated, in case it was a pasted key, and opens nothing. Status and hide act <strong>immediately mid-turn</strong> like <kbd>/permissions status</kbd>; bare, show and a section open the modal, so they wait with their text kept, and none answers a waiting permission prompt; DEMO uses mock settings; a custom Markdown <kbd>/settings</kbd> still wins</span></li>
+        <li><kbd>/permissions [status|show|hide|close]</kbd> <span>Report, show or hide the permission rules from the composer (also Permission rules / Permission rules status in the Ctrl+P palette): <kbd>/permissions status</kbd> counts allow/ask/deny, custom (custom allows named) and pattern-scoped rules in the list <strong>already loaded</strong> — it opens, closes, reloads and changes nothing, repeats no rule pattern (a pattern can be a command or a path; the Settings list is where patterns are read), and rules never loaded are reported as exactly that, not as proof no custom rule exists; an older shell without the command reports unavailable, not empty, and the rules still apply — <kbd>/permissions show</kbd> opens Settings at the rules explicitly (bare <kbd>/permissions</kbd> still opens there too), <kbd>/permissions hide</kbd> / <kbd>/permissions close</kbd> put Settings away and <strong>change no rule</strong> (hiding twice says already hidden). Only the exact single words are verbs: a tool name is not a filter and refuses without being repeated. Status and hide act <strong>immediately mid-turn</strong> like <kbd>/mcp status</kbd>, because checking what a long turn may do without asking is what you do while it runs; bare and show open the modal, so they wait with their text kept, and none answers a waiting permission prompt; DEMO uses mock rules; a custom Markdown <kbd>/permissions</kbd> still wins</span></li>
+        <li><kbd>/model [status|name|id]</kbd> <span>Report or switch the model by typing it (also <kbd>/models [status|name|id]</kbd>; also Switch model by name… / Model status in the Ctrl+P palette): <kbd>/model status</kbd> (also <kbd>report</kbd>) reports the picker selection already loaded — provider, free or not marked free, context/output limits only when actually reported (never guessed), how many listed models and add-a-key placeholders there are, and the reasoning effort in force — fetching nothing, contacting no provider, checking no key and changing nothing; the selection is not proof the provider will accept the key or that the model will answer (<kbd>/connect status</kbd> reports key presence). An exact <code>preset::model</code> id, exact model name, or a unique match like <kbd>/model deepseek</kbd> picks from the models <strong>already listed</strong> in the picker, and no argument opens the picker as before. It fetches nothing, adds no provider and checks no key — a missing key surfaces on send (<kbd>/connect</kbd> opens the key field), and the switch applies to the next turn. Status and a named switch act <strong>immediately mid-turn</strong> like <kbd>/mode</kbd>: the running turn keeps the model it started with, and queued prompts do not capture a model — they use the selection in force when they send; bare opens the picker, so it waits with its text kept, and none answers a waiting permission prompt. Only the exact single words are verbs, so <kbd>/model status please</kbd> is still a model query. An ambiguous name lists its matches and changes nothing, an unknown one refuses without being repeated (in case it was a pasted key), and a provider's add-a-key placeholder is not a model — including from the palette's model entries. Switching to Experiential Labs with reasoning minimal/medium chosen resets it to Default and says so (low/high/max only); DEMO uses mock models; a custom Markdown <kbd>/model</kbd> still wins</span></li>
+        <li><kbd>/tasks [status|show|hide|toggle]</kbd> <span>Report, show or hide this session's task list from the composer (alias <kbd>/todos</kbd>; also the Tasks button and Toggle task panel / Task list status in the Ctrl+P palette): bare <kbd>/tasks</kbd> toggles as before, <kbd>show</kbd>/<kbd>hide</kbd> are explicit (hiding twice says already hidden), showing also uncollapses the list, and <kbd>status</kbd> counts done / in progress / pending / cancelled and names the panel state — shown, collapsed, hidden, or armed-but-empty — changing nothing. Every verb acts <strong>immediately mid-turn</strong> like <kbd>/theme</kbd>, because checking progress is what you do while a long turn runs, and none answers a waiting permission prompt. <strong>Display only</strong> — the list is agent-maintained and read-only here, so <kbd>/tasks add …</kbd> refuses without being repeated instead of pretending the composer can edit it; ask the agent in a prompt and it updates the list with <code>todo_write</code>. An empty list stays hidden until the agent writes one, hiding changes nothing in the stored list, and an older shell without the task backend reports unavailable, not empty; DEMO uses mock tasks and stores nothing; a custom Markdown <kbd>/tasks</kbd> still wins</span></li>
+        <li><kbd>/search [status|text]</kbd> <span>Search every session from the composer (also Search all sessions for… and Search status (searches nothing) in the Ctrl+P palette): <kbd>/search status</kbd> (also <kbd>report</kbd>) reports whether this build's <code>search_sessions</code> command has answered, is unavailable, or is not probed yet, how long the query in the sidebar box is — <strong>counted, never repeated</strong> — and whether results are shown with how many hits, searching and opening nothing and contacting no backend; <kbd>/search trailing commas</kbd> puts the query in the sidebar search box verbatim and runs the same full-text search as typing there — titles, project paths and message bodies (tool calls/results included, stored system messages excluded), subagent child sessions included and labelled with their agent and parent (they stay out of the top-level list), archived sessions included and flagged, at most 50 hits; terms are ANDed across a session and <kbd>"quoted phrases"</kbd> stay together, case-insensitive substring, no stemming. Bare <kbd>/search</kbd> focuses the box with the old query selected (like Ctrl+O), unhiding the sidebar first — Ctrl+Shift+F and the palette entry do that now too, instead of focusing a hidden input. The text is the query, never flags (<kbd>/search --locked</kbd> searches for that word); only the exact single words <kbd>status</kbd>/<kbd>report</kbd> are verbs, so <kbd>/search status please</kbd> searches that phrase and <kbd>/search -- status</kbd> searches the word itself; a quotes-only query and one over 500 characters refuse and change nothing. Status and searching act <strong>immediately mid-turn</strong> like <kbd>/find</kbd> as a labelled snapshot — searching is read-only, queued prompts are unaffected and not searched, and opening a hit still waits for the running turn because it switches sessions; beside a waiting permission prompt status acts and does not answer it, while searching waits with its text kept. <kbd>/find</kbd> stays the in-this-session finder; a custom Markdown <kbd>/search</kbd> still wins</span></li>
+        <li><kbd>/export [status|markdown|json] [--sanitize]</kbd> <span>Export this session from the composer (also Export session as Markdown / as JSON (restorable) / sanitized (Markdown/JSON) / Export status in the Ctrl+P palette; the top-bar button is Markdown): bare <kbd>/export</kbd> or <kbd>/export markdown</kbd> writes Markdown for reading, <kbd>/export json</kbd> writes the restorable JSON envelope that <code>boc sessions import</code> reads back, adding <kbd>--sanitize</kbd> on either side of the format redacts transcript/file data through core keeping structure only (exactly <code>boc sessions export --sanitize</code>; sanitized JSON is marked and import refuses it, and the suggested file name comes from the redacted title), and <kbd>/export status</kbd> (also <kbd>report</kbd>) reports the open session and the route an export would take — native save dialog, DEMO/older-shell browser download, or not probed yet — and writes nothing, fetches no messages and claims no message count. <kbd>status</kbd> acts <strong>immediately mid-turn</strong> like <kbd>/undo status</kbd>; bare, <kbd>markdown</kbd>, <kbd>json</kbd> and <kbd>--sanitize</kbd> forms wait for the running turn, because exporting then would capture the stored transcript while the reply is still streaming, and queued prompts are not in any export; none answers a waiting permission prompt. Any other argument refuses without being repeated and exports nothing. The native save dialog writes the exact stored transcript and task list, carries pin/archive state exactly, and a stored session summary (/summarize) travels with both formats — a Markdown section, a JSON summary object restored on import (a full fork copies it, a truncated fork does not); cancelling writes nothing. In DEMO (mock transcript) and on an older shell without the native command, a browser download is built instead and its JSON cannot carry pin/archive state — the toast says so when that applies; a <kbd>--sanitize</kbd> request there refuses and downloads nothing, never falling back to an unsanitized file (use the native dialog or <code>boc sessions export --sanitize</code>); a custom Markdown <kbd>/export</kbd> still wins</span></li>
+        <li><kbd>/new [status|title]</kbd> <span>Start a new session from the composer, optionally already named (alias <kbd>/clear [status|title]</kbd>; also New session status / New named session… in the Ctrl+P palette): <kbd>/new Parser regression hunt</kbd> opens an empty session carrying that title instead of create-then-rename in the sidebar, and bare <kbd>/new</kbd> starts untitled as before. The title is validated like <kbd>/rename</kbd> — trimmed, one line, 200 characters max, refused not truncated, and an invalid title creates nothing; only the exact single words <kbd>status</kbd>/<kbd>report</kbd> are verbs, so <kbd>/new status please</kbd> titles it that and <kbd>/new -- status</kbd> titles it “status”. <kbd>/new status</kbd> (also <kbd>report</kbd>, or <kbd>/clear status</kbd>) only reports what a new session would start with — the folder (a picked folder waiting for the next session is named; the shell's current folder is not read here, so it is not named), the model/mode/variant selection in force, nothing copied (transcript, task list, recorded usage, pin/archive state, worktree), this session staying untouched with its draft and staged images, and whether this build can create at all (unprobed is never claimed) — creating and switching nothing and contacting no model, and acts <strong>immediately mid-turn</strong> like <kbd>/edit status</kbd> as a labelled snapshot of the loaded state (queued prompts unaffected, staying bound to this session; a waiting permission prompt is not answered); creating itself still waits for a running turn, because it switches away from it, and refuses beside an open sidebar rename. It is only a title: no prompt is sent and no model is contacted; a custom Markdown <kbd>/new</kbd> or <kbd>/clear</kbd> still wins its own name</span></li>
+        <li><kbd>/init [status]</kbd> <span>Draft a starter <code>AGENTS.md</code> from the composer (also Init status / Draft starter AGENTS.md in the Ctrl+P palette): bare <kbd>/init</kbd> asks the backend for a deterministic local scan (manifests, lockfiles, Makefile/justfile targets, top-level layout) — no model is contacted, no command is run, no file body is copied, and it is create-new only, so an existing <code>AGENTS.md</code> (or a <code>CLAUDE.md</code> it would shadow) refuses and a symlinked <code>AGENTS.md</code> is never followed or replaced; the app has no <code>--force</code> or other-folder form (<code>boc init [folder] [--dry-run] [--force]</code> in a terminal does), and the draft says to edit it and verify each suggested command. <kbd>/init status</kbd> (also <kbd>report</kbd>) only reports what bare <kbd>/init</kbd> would do from the project-context listing already loaded — which folder, whether a project-root instruction file is in that listing and would make it refuse, whether this build can draft at all — scanning and writing nothing, and acts <strong>immediately mid-turn</strong> like <kbd>/new status</kbd> as a labelled <strong>snapshot</strong>: the listing may be stale and a file the loader skipped would still make the bare scan refuse, so the scan stays authoritative; instruction bodies, previews and paths are not repeated. Bare <kbd>/init</kbd> waits for a running turn, because it writes into the project that turn is working in; none answers a waiting permission prompt. Any other argument (<kbd>/init --force</kbd>) refuses without being repeated and scans and writes nothing; a custom Markdown <kbd>/init</kbd> still wins; DEMO simulates the draft and writes no file</span></li>
+        <li><kbd>/sessions [status|title-or-id]</kbd> <span>Session library by typing it (alias <kbd>/resume [status|title-or-id]</kbd>; also Resume session by name… and Session library status in the Ctrl+P palette): <kbd>/sessions status</kbd> (or <kbd>report</kbd>) reports the sessions <strong>already loaded</strong> in the sidebar list — loaded/active/pinned/archived/visible counts, archived section shown or hidden, worktree-bound count, and the open session with its visible position — fetching nothing, searching no message bodies and switching nothing (an empty loaded list is not proof none are stored; counts are as loaded); a title/id switches: an exact session id, exact title, a unique id prefix (4+ characters) or a unique match like <kbd>/resume parser experiment</kbd> picks from the sessions <strong>already listed</strong> in the sidebar, archived included, and no argument opens session search as before. It matches titles, project paths and ids only — it fetches nothing and does not search message bodies (<kbd>/search [text]</kbd> does). An ambiguous name lists its matches (title + short id, pinned/archived flagged) and switches nothing, an unknown one refuses without being repeated (in case it was a pasted key), and already being there says so. Resuming an archived session opens it <strong>still archived</strong> (the archived section is shown; <kbd>/unarchive</kbd> brings it back), switching sends no prompt, your per-session draft swaps with you; status acts <strong>immediately mid-turn</strong> like <kbd>/worktree status</kbd> (queued prompts are unaffected) while bare and a title/id wait for a running turn with their text kept, and none answers a waiting permission prompt; <kbd>status</kbd>/<kbd>report</kbd> are verbs, so a session so titled is reached by its exact id; a custom Markdown <kbd>/sessions</kbd> or <kbd>/resume</kbd> still wins for its own name</span></li>
+        <li><kbd>/mcp [status|show|hide|close|filter]</kbd> <span>Report, show or hide the MCP catalog from the composer (also Open MCP servers / MCP status / Find MCP server… in the Ctrl+P palette): <kbd>/mcp status</kbd> counts what is connected, signed in, installed or errored in the catalog <strong>already loaded</strong> — it opens, closes, refreshes, contacts, connects and disconnects nothing, repeats no filter text, and a catalog never loaded is reported as exactly that, not as proof nothing is connected — <kbd>/mcp show</kbd> opens it explicitly (bare <kbd>/mcp</kbd> still opens it with the filter box as left, selected), <kbd>/mcp hide</kbd> / <kbd>/mcp close</kbd> put it away and <strong>disconnect nothing</strong> (hiding twice says already hidden), and <kbd>/mcp github</kbd> opens it already filtered — it matches server <strong>id, name and description</strong> so <kbd>/mcp google-drive</kbd> finds Google Drive by id. Only the exact single words are verbs: <kbd>/mcp status please</kbd> filters for that phrase and <kbd>/mcp -- status</kbd> filters for the verb word itself; the text is a filter, never flags (<kbd>/mcp --locked</kbd> filters for that word), and a punctuation-only or over-100-character filter refuses without being repeated and opens nothing. Filtering <strong>connects nothing</strong> — Connect on a card is still what signs in / connects that server. Status and hide act <strong>immediately mid-turn</strong> like <kbd>/terminal status</kbd>, because checking what is connected is what you do while a long turn runs; show and a filter open the modal, so they wait with their text kept, and none answers a waiting permission prompt; DEMO uses a mock catalog; a custom Markdown <kbd>/mcp</kbd> still wins</span></li>
+        <li><kbd>/catalog [status|show|hide|close|search]</kbd> <span>Browse the public Models.dev provider catalog in the desktop (also Browse Models.dev catalog / Models.dev catalog status in the Ctrl+P palette): opening it — bare, <kbd>show</kbd>, a search word, or the palette — <strong>fetches nothing</strong>; only the modal’s <strong>Fetch catalog</strong> button requests <code>models.dev/api.json</code>, sending <strong>no API key and no config</strong>, and it installs and configures nothing, so a catalog entry can chat only after its provider is configured here. Typing a search fetches nothing either; an unfiltered fetch is a provider index, a search or the $0-only box expands matching models (200 shown, truncation named), configured/disabled providers are marked, and “$0 in catalog” is catalog pricing a provider promo or limit can still override. <kbd>/catalog status</kbd> reports only what was already fetched in this run (never fetched is reported as exactly that, not as an empty catalog), <kbd>/catalog hide</kbd> / <kbd>close</kbd> put it away changing nothing; status and hide act <strong>immediately mid-turn</strong>, show and a search open the modal so they wait with their text kept, and none answers a waiting permission prompt; DEMO uses a mock catalog and Fetch contacts nothing; a custom Markdown <kbd>/catalog</kbd> still wins</span></li>
+        <li><kbd>/diff [status|show|hide|toggle|file]</kbd> <span>Report, show or hide the diff pane and jump to one file in it from the composer (also Toggle diff pane / Diff status / Jump to file in diff… in the Ctrl+P palette, and the file chips above the diff are jump buttons): bare <kbd>/diff</kbd> toggles as before, <kbd>show</kbd>/<kbd>hide</kbd> are explicit (hiding twice says already hidden), <kbd>toggle</kbd> is the explicit flip, <kbd>/diff src/parser.rs</kbd> opens the pane scrolled to that file's section and marks it (a unique basename or substring works too), and <kbd>status</kbd> reports open/hidden, the files and +/− counts of the diff <strong>already loaded</strong>, and the latest-edit review already loaded (hunks and rejected decisions) changing nothing — no review loaded is reported as exactly that, not as proof none exists. Every verb acts <strong>immediately mid-turn</strong> like <kbd>/sidebar</kbd>, because reviewing a long turn's edits is what you do while it runs, and none answers a waiting permission prompt; <strong>display only</strong> — it fetches nothing, no file is changed, and status applies no hunk decision (Apply decisions in the pane is still the act, and it waits for a running turn). An ambiguous name lists its matches and jumps nowhere, an unknown one refuses without being repeated and names what is in the diff; with no diff yet a jump says so and opens nothing, while status still reports. An exact path wins over the verb words, so a file literally named <kbd>status</kbd> is reachable by its path; DEMO uses a mock diff and mock review; a custom Markdown <kbd>/diff</kbd> still wins</span></li>
+        <li><kbd>/terminal [status|show|hide|toggle|new|clear|tab]</kbd> <span>Drive the terminal panel from the composer (also Terminal status / Go to terminal tab… in the Ctrl+P palette): bare <kbd>/terminal</kbd> still toggles (like Ctrl+`), <kbd>/terminal status</kbd> lists the tabs, the active one and whether its shell has exited — it opens, spawns, clears and kills nothing, sends no command and repeats no output — <kbd>/terminal show</kbd> / <kbd>/terminal hide</kbd> are explicit and <strong>hiding kills nothing</strong> — the shells keep running, <kbd>/terminal new logs</kbd> spawns a titled tab with its own shell (40-character title cap; untitled is fine too), <kbd>/terminal clear</kbd> empties the active tab's output only (shell and history untouched), and a tab name or number (<kbd>/terminal tests</kbd>, <kbd>/terminal 2</kbd>) opens the panel on that tab — exact title, then a unique substring, among tabs that <strong>already exist</strong>. An ambiguous name lists its matches and selects nothing, an unknown one refuses without being repeated (in case it was a pasted key) and names the tabs, and with no tabs yet a name says so and opens nothing. An exact title wins over the keywords, so a tab renamed <kbd>status</kbd> is reachable by name (+ Tab / Ctrl+Shift+` still spawn). Every verb acts <strong>immediately mid-turn</strong> like <kbd>/diff</kbd> — the panel never waited for a turn, and its shells are yours, not the agent's; none answers a waiting permission prompt. <kbd>/terminal close</kbd> refuses: it could mean hide the panel or kill a shell, so it does neither — <kbd>hide</kbd> is the panel word, a tab's × kills its shell; a custom Markdown <kbd>/terminal</kbd> still wins</span></li>
+        <li><kbd>/help [status|filter]</kbd> <span>Open the command palette already filtered from the composer (also Find a command… and Help status (opens nothing) in the Ctrl+P palette): <kbd>/help status</kbd> (also <kbd>report</kbd>) reports whether the palette is open, how long the filter in its box is — <strong>counted, never repeated</strong> — how many entries are shown, and how many built-in and loaded custom commands it can list (loaded list only; status refreshes nothing), opening and running nothing and contacting no backend; <kbd>/help terminal</kbd> puts the text in the palette box verbatim and runs the same fuzzy filter as typing there — actions, sessions, models and commands, matching command <strong>names and descriptions</strong>, so <kbd>/help reasoning</kbd> finds <kbd>/variant</kbd> — and bare <kbd>/help</kbd> opens the whole palette as before (like Ctrl+P). <kbd>/help /</kbd> lists the slash commands. The text is a filter, never flags; only the exact single words <kbd>status</kbd>/<kbd>report</kbd> are verbs, so <kbd>/help status please</kbd> filters by that phrase and <kbd>/help -- status</kbd> filters by the word itself (<kbd>--locked</kbd> stays a filter word); a punctuation-only filter and one over 100 characters refuse without being repeated and open nothing. Status and opening/filtering act <strong>immediately mid-turn</strong> as a labelled snapshot — queued prompts are unaffected. Filtering <strong>runs nothing</strong>: picking an entry is still the act, with that entry's own guards, exactly as from Ctrl+P mid-turn. Beside a waiting permission prompt status acts and does not answer it, while opening waits with its text kept; a custom Markdown <kbd>/help</kbd> still wins</span></li>
+        <li><kbd>/sidebar [status|show|hide|toggle]</kbd> <span>Report, show or hide the sessions sidebar from the composer (also the ☰ button, Ctrl+B and Toggle sidebar / Sidebar status in the Ctrl+P palette): bare <kbd>/sidebar</kbd> toggles as before, <kbd>show</kbd>/<kbd>hide</kbd> are explicit so <kbd>/sidebar hide</kbd> twice does not bring it back, <kbd>toggle</kbd> is the explicit flip, and <kbd>status</kbd> reports shown/hidden and which width default applies (narrow windows hide it by default, wide show it) changing nothing. Every verb acts <strong>immediately mid-turn</strong> like <kbd>/find</kbd>, because reaching for another session is what you do while a long turn runs, and none answers a waiting permission prompt; switching to a session still waits. <strong>Display only</strong> — sessions, search text and worktrees are unchanged, and the choice is not stored, so a restart starts from the window-width default again; an explicit show/hide does survive resizing across the narrow breakpoint while the app runs. An unknown word refuses without being repeated and changes nothing; DEMO uses mock sessions; a custom Markdown <kbd>/sidebar</kbd> still wins</span></li>
+        <li><kbd>/project [status|show|pick]</kbd> <span>Report or change this session's project folder from the composer (alias <kbd>/folder</kbd>; also Show project folder / Project folder status / Change project folder… in the Ctrl+P palette and the sidebar Change… button): bare <kbd>/project</kbd> (or <kbd>status</kbd>/<kbd>report</kbd>/<kbd>show</kbd>/<kbd>where</kbd>) reports the folder the session is bound to, worktree binding included, and changes nothing; <kbd>/project pick</kbd> (or <kbd>change</kbd>) opens the same native folder picker as the button and retargets this session — the transcript stays, no files move, the next turn's tools root in the new folder, and a worktree binding clears with its checkout and branch left on disk. Status only reports the binding already here — it <strong>checks nothing on disk</strong> (the folder may have moved or been deleted since; that is not verified here), contacts no provider and changes nothing. A typed path is <strong>not accepted</strong> — the picker is how a folder is chosen and checked (headless, <code>boc chat --cwd</code> roots a turn at a folder) — and an unknown argument refuses without being repeated. Status acts <strong>immediately mid-turn</strong> like <kbd>/language status</kbd>: the running turn keeps the folder its tools started in, and queued prompts capture no folder — they root in the session folder in force when they send; <kbd>pick</kbd>/<kbd>change</kbd> wait for a running turn with their text kept, and none answers a waiting permission prompt. In DEMO the picker is disabled and says so; a custom Markdown <kbd>/project</kbd> or <kbd>/folder</kbd> still wins for its own name</span></li>
+        <li><kbd>/worktree [status|list|new|open|remove]</kbd> <span>Git worktree sessions from the composer (alias <kbd>/worktrees</kbd>; also List worktrees / Worktree status / Open/Remove worktree and New worktree session in the Ctrl+P palette, and the sidebar panel): <kbd>/worktree status</kbd> (or <kbd>report</kbd>) reports the listing already loaded — checkouts, current, dirty counts <strong>as of that listing</strong> — refreshing nothing, re-reading no git state, unhiding nothing and changing nothing (a listing never loaded is reported as exactly that, never as proof none exist); bare <kbd>/worktree</kbd> (or <kbd>list</kbd>/<kbd>show</kbd>) refreshes and reports this repo's checkouts and changes nothing; <kbd>/worktree new fix parser</kbd> creates branch <kbd>boc/fix-parser</kbd> and a sibling checkout and opens a session there (<kbd>--base &lt;ref&gt;</kbd> picks the starting ref; uncommitted main-checkout changes are <strong>not</strong> carried over, and a name collision is numbered, never overwritten); <kbd>/worktree open docs-pass</kbd> switches to that checkout's session (exact branch, slug or folder name, then a unique substring); <kbd>/worktree remove docs-pass</kbd> asks first, and a dirty checkout asks again before forcing — there is <strong>no typed <kbd>--force</kbd></strong>. The main checkout is the project folder itself: it is never opened as a worktree session and never removed here. An ambiguous name lists its matches and changes nothing, an unknown verb, flag or name refuses without being repeated, and status acts <strong>immediately mid-turn</strong> like <kbd>/project status</kbd> (a running turn's edits are not in the loaded dirty counts; queued prompts are unaffected) while list (refresh + unhide) and new/open/remove wait for a running turn with their text kept, and none answers a waiting permission prompt; a custom Markdown <kbd>/worktree</kbd> or <kbd>/worktrees</kbd> still wins for its own name</span></li>
+        <li><kbd>/queue [status|clear|send-next|remove|edit]</kbd> <span>Manage queued prompts from the composer (also Queued prompts status / Send next queued prompt / Clear queued prompts in the Ctrl+P palette, and the queue panel's buttons): bare <kbd>/queue</kbd> (or <kbd>status</kbd>) reports them by number, session and mode <strong>without repeating their text</strong> — the panel shows the words — <kbd>/queue remove 2</kbd> drops one, <kbd>/queue edit 1</kbd> moves one back into the composer, <kbd>/queue clear</kbd> drops them all (↑ history can still recall them), and <kbd>/queue send-next</kbd> sends the held first prompt, the same act as Send next now. Status/clear/remove/edit act <strong>immediately mid-turn</strong> like <kbd>/stop</kbd> instead of refusing to queue; send-next waits for the running turn because it starts the next one, and a head queued for another session refuses instead of landing in this transcript. An unknown verb or a number past the end refuses without being repeated and changes nothing. The queue is in-memory only, never stored; a custom Markdown <kbd>/queue</kbd> still wins</span></li>
+        <li><kbd>/attach [status|clear|remove]</kbd> <span>Stage and manage images from the composer (also Attach image… / Staged images status / Clear staged images in the Ctrl+P palette, and the Attach image button): bare <kbd>/attach</kbd> (or <kbd>pick</kbd>/<kbd>add</kbd>) opens the same file picker as the button, <kbd>/attach status</kbd> reports the staged images by number, name, type and size, <kbd>/attach remove 2</kbd> drops one (left is 1, like its chip's ×), and <kbd>/attach clear</kbd> drops them all instead of clicking every chip. A typed path is <strong>not accepted</strong> — the picker, paste or drag-and-drop is how an image is chosen and checked (PNG, JPEG, GIF or WebP, max 4, 5 MiB each; headless, <code>boc chat --image &lt;path&gt;</code> attaches by path) — and an unknown argument or a number past the end refuses without being repeated and changes nothing. At the cap the picker does not open until one is removed. Staged images belong to this session's draft and are in-memory only until sent, when they are stored with the message; they need a vision-capable model, and a text-only model will reject the turn. <kbd>status</kbd> (also <kbd>report</kbd>), <kbd>remove</kbd> and <kbd>clear</kbd> act <strong>immediately mid-turn</strong> like <kbd>/stop</kbd> — they touch only images staged for a later send, never the running turn's, and queued prompts are unaffected (text only, staged images do not attach to them) — while bare <kbd>/attach</kbd> (the picker) waits for the running turn, because staging then would attach to a later send; none answers a waiting permission prompt. A custom Markdown <kbd>/attach</kbd> still wins</span></li>
+        <li><kbd>/history [status|clear|remove]</kbd> <span>Manage the ↑ prompt history from the composer (also Prompt history status / Clear prompt history in the Ctrl+P palette when entries exist): bare <kbd>/history</kbd> (or <kbd>status</kbd>) reports the entries newest-first by number, kind and size <strong>without repeating their text</strong>, <kbd>/history remove 1</kbd> drops the newest (the one ↑ recalls first), and <kbd>/history clear</kbd> drops them all instead of restarting the app. Status/clear/remove act <strong>immediately mid-turn</strong> like <kbd>/stop</kbd> and <kbd>/queue</kbd> management, because clearing a pasted secret must not wait; a valid <kbd>/history</kbd> itself is <strong>not recorded</strong>, so clear truly empties the list and status never counts itself (a mistyped one is recorded, so ↑ can recall it to fix). An unknown verb or a number past the end refuses without being repeated and changes nothing. History is in-memory only, never stored (cap 50); clearing it leaves stored session transcripts, queued prompts and per-session drafts unchanged, and it cannot be undone; a custom Markdown <kbd>/history</kbd> still wins</span></li>
+        <li><kbd>/notify [status|on|off|test]</kbd> <span>Turn-complete notification from the composer (also Turn-complete notification status / Send a test notification in the Ctrl+P palette, and Settings → Desktop): bare <kbd>/notify</kbd> (or <kbd>status</kbd>) reports it, <kbd>on</kbd>/<kbd>off</kbd> are explicit — never a toggle, so <kbd>/notify on</kbd> twice does not turn it back off — and <kbd>test</kbd> sends the same test notification as the Settings button. Every verb acts <strong>immediately mid-turn</strong> like <kbd>/stop</kbd>, so <kbd>/notify on</kbd> can still catch the long turn already running; none answers a waiting permission prompt. Off by default; when on, the shell posts a fixed, generic OS notification only when a turn finishes while the window is hidden or unfocused — a permission pause is not a finish, reply text, session titles and paths never leave the app, and your OS can still mute it (that is what <kbd>test</kbd> checks). The choice is remembered in this app; DEMO simulates and persists nothing. An unknown verb refuses without being repeated and changes nothing; a custom Markdown <kbd>/notify</kbd> still wins</span></li>
+        <li><kbd>/tray [status|on|off]</kbd> <span>Close-to-tray from the composer (also Close-to-tray status in the Ctrl+P palette, and Settings → Desktop): bare <kbd>/tray</kbd> (or <kbd>status</kbd>) reports the shell’s actual preference and whether a tray icon exists, <kbd>on</kbd>/<kbd>off</kbd> are explicit — never a toggle, so <kbd>/tray on</kbd> twice does not turn it back off. Every verb acts <strong>immediately mid-turn</strong> like <kbd>/stop</kbd>, because it only changes what the next window close does; none answers a waiting permission prompt. Off by default, so closing quits; on only hides the window while a tray icon actually exists — with no tray icon the preference is saved but closing still quits, so the window is never hidden with no way back (Quit lives in the tray menu when it does hide). The preference lives in <code>config.json</code> via the shell; DEMO simulates and persists nothing. An unknown verb refuses without being repeated and changes nothing; a custom Markdown <kbd>/tray</kbd> still wins</span></li>
+        <li><kbd>/update [status|report|check]</kbd> <span>Update check from the composer (alias <kbd>/updates</kbd>; also Check for updates / Update status (change nothing) in the Ctrl+P palette, and Settings → Updates): bare <kbd>/update</kbd> (or <kbd>status</kbd>/<kbd>report</kbd>/<kbd>show</kbd>) reports the last verdict from this session and <strong>contacts nothing</strong> — not checked yet is said plainly, never dressed as up to date — and acts <strong>immediately mid-turn</strong> like <kbd>/init status</kbd> as a labelled <strong>snapshot</strong> of that cached verdict (a check already running may replace it, queued prompts are unaffected, and a waiting permission prompt is reported, not answered; an unprobed <code>check_for_updates</code> is reported as unprobed, and the manifest URL and release notes are not repeated); <kbd>/update check</kbd> opens Settings → Updates and runs the same check as the button, and waits for a running turn because it opens Settings and may contact the configured manifest. It is a <strong>check-only stub</strong>: no endpoint is configured by default, so a check then makes no request and says not configured instead of claiming up to date; with a manifest configured it makes at most one HTTPS request. Config <code>update</code> (<code>disable</code>/<code>notify</code>/<code>auto</code>, legacy <code>autoupdate</code>; trusted/user config only, project config ignored) controls it: <code>disable</code> makes no check and no network request, <code>auto</code> checks and notifies only. Nothing can download or install itself, so there is deliberately no install verb — an unknown verb refuses without being repeated and checks nothing, and a second check while one is running says so instead of invoking twice. DEMO simulates the verdict and contacts nothing; a custom Markdown <kbd>/update</kbd> or <kbd>/updates</kbd> still wins its own name</span></li>
+        <li><kbd>/setup [status|welcome|key|folder|permissions]</kbd> <span>Setup wizard from the composer (aliases <kbd>/wizard</kbd> <kbd>/onboarding</kbd>; also Run setup wizard / Setup wizard status (opens nothing) in the Ctrl+P palette and Settings → Setup wizard): <kbd>/setup status</kbd> (also <kbd>report</kbd>) reports the wizard — marked done or not, open or not and at which step, what bare <kbd>/setup</kbd> would open — opens nothing, changes nothing, says nothing about whether a key or folder is actually configured (the done flag only records a skip/finish; <kbd>/connect status</kbd> reports key presence) and acts immediately mid-turn as a labelled snapshot; bare <kbd>/setup</kbd> re-runs the first-run wizard at Welcome, a step name (or 1–4) opens it there — <kbd>key</kbd> is Model + API key, <kbd>folder</kbd> is Project folder + tools. Opening it <strong>changes nothing by itself</strong>; only what you pick, save or choose inside it changes anything, a saved key goes to the OS keyring (never browser storage, never paste one in the composer), and Skip/Esc/finish mark it done so it stops auto-opening. Opening waits for a running turn and for a waiting permission prompt, because its key and folder steps act on this session. An unknown step refuses without being repeated and opens nothing; DEMO keys are discarded and folder picking needs the desktop backend; a custom Markdown <kbd>/setup</kbd> still wins</span></li>
+        <li><kbd>/voice [status]</kbd> <span>Voice input status from the composer (also Voice input (stub) in the Ctrl+P palette, the composer’s “Voice (stub)” button, and Settings → Desktop): bare <kbd>/voice</kbd> (or <kbd>status</kbd>) reports that voice input is a <strong>stub</strong> — no microphone is accessed, nothing is recorded, transcribed or sent, and real dictation needs a microphone-permission flow and a transcription provider choice that are not built yet, so type instead. There is no working on/off: <kbd>/voice on</kbd> refuses naming what is missing instead of pretending to listen, and <kbd>/voice off</kbd> says nothing is running. It acts <strong>immediately mid-turn</strong> like <kbd>/notify</kbd> status, because it is a pure local report; an unknown word refuses without being repeated and accesses nothing; a custom Markdown <kbd>/voice</kbd> still wins</span></li>
+        <li><kbd>/status [show|copy]</kbd> <span>Where am I, from the composer (also Session status / Copy session status report in the Ctrl+P palette): bare <kbd>/status</kbd> (or <kbd>show</kbd>/<kbd>status</kbd>) reports the open session (pinned/archived included), project folder and worktree branch, Plan/Build mode, selected model and reasoning effort, whether a turn is running or waiting on a permission prompt, queued prompts (held named, text never repeated), staged images, task progress and the turn-complete notification, in one toast; <kbd>/status copy</kbd> puts the same report on the clipboard for a bug report. It is assembled only from <strong>already-loaded UI state</strong> — nothing is contacted, no key, provider or MCP server is checked (a named model is the picker selection, not proof it will answer), no usage is fetched and nothing is changed; config/key diagnostics stay <code>boc doctor</code> in a terminal. It acts <strong>immediately mid-turn</strong> like <kbd>/voice</kbd> status and never answers a waiting permission prompt; an unknown word refuses without being repeated; a custom Markdown <kbd>/status</kbd> still wins</span></li>
+        <li><kbd>/mode [status|plan|build|toggle]</kbd> <span>Plan/Build mode from the composer (also Mode status / Switch to Plan or Build mode in the Ctrl+P palette, the footer Plan/Build buttons, and Shift+Tab): bare <kbd>/mode</kbd> (or <kbd>status</kbd>) reports which mode the next turn will use, <kbd>/mode plan</kbd> / <kbd>/mode build</kbd> set it explicitly (never a toggle — repeating one says already), and <kbd>/mode toggle</kbd> flips it. <strong>Honest scope:</strong> the mode only chooses what the next turn sends; enforcement is the backend’s (Plan offers read/search/git tools only, refuses mutating calls and offers no MCP tools; Build offers the full toolset, gated by permission prompts). It acts <strong>immediately mid-turn</strong> like <kbd>/status</kbd> — switching to Plan before queueing the next prompt is the point — but the running turn and prompts already queued keep the mode they started/were queued under, and it never answers a waiting permission prompt; <kbd>/plan [status|&lt;prompt&gt;]</kbd> and <kbd>/build [status|&lt;prompt&gt;]</kbd> (also <kbd>report</kbd>; palette Plan/Build mode status) report that mode against the one in force — <kbd>/plan status</kbd> changes and sends nothing, where it used to send the word as a billed prompt — bare <kbd>/plan</kbd>/<kbd>/build</kbd> switch the next turn, and a prompt still switches-and-sends idle; all three act <strong>immediately mid-turn</strong>, a mid-turn prompt queueing under its mode only (composer selection, running turn and already-queued prompts keep theirs; draining restores the entry's mode), as a labelled snapshot for status. Only the exact single words are verbs, so <kbd>/plan status please</kbd> is a prompt and <kbd>/plan -- status</kbd> sends that word itself (a lone <kbd>--</kbd> refuses); beside a waiting permission prompt status and bare act and do not answer it, while a prompt form waits with its text kept; a custom Markdown <kbd>/plan</kbd> or <kbd>/build</kbd> still wins its own name. An unknown word refuses without being repeated; a custom Markdown <kbd>/mode</kbd> still wins</span></li>
+        <li><kbd>/context [status|refresh|open|commands]</kbd> <span>Project context from the composer (also Project context status / Refresh project context listing / Open project context in Settings in the Ctrl+P palette, and Settings → Project instructions, memory, skills, hooks &amp; formatters): bare <kbd>/context</kbd> (or <kbd>status</kbd>) reports the instruction files, memory files, skills, hooks (active/total, project hooks enabled or disabled) and custom commands in force, <kbd>refresh</kbd> re-discovers them, <kbd>open</kbd> goes to that Settings section and <kbd>commands</kbd> to Custom commands. <strong>Honest scope:</strong> a listing only — no model is contacted, no hook runs and nothing is changed, and bodies, previews and hook commands are not repeated in the toast (Settings shows paths and previews). The next turn re-discovers context itself, so refresh only updates this listing and command autocomplete. Status/refresh act <strong>immediately mid-turn</strong> like <kbd>/status</kbd>; open/commands open Settings and wait like <kbd>/settings</kbd>. An unknown word refuses without being repeated; DEMO reports a mock listing and reads nothing from disk; a custom Markdown <kbd>/context</kbd> still wins</span></li>
+        <li><kbd>/drafts [status|clear|remove &lt;n&gt;|open &lt;n&gt;]</kbd> <span>Unsent composer drafts stashed for other sessions, from the composer (also Composer drafts status / Clear composer drafts in the Ctrl+P palette; the sidebar shows a draft badge): bare <kbd>/drafts</kbd> (or <kbd>status</kbd>) lists them most recently stashed first by session title, character count and staged images, <kbd>open &lt;n&gt;</kbd> switches to that session with its draft back in the composer unsent, <kbd>remove &lt;n&gt;</kbd> drops one and <kbd>clear</kbd> drops them all. <strong>Honest scope:</strong> drafts are <strong>in-memory only</strong> — never stored, gone on restart, at most 20 kept — and a dropped draft <strong>cannot be recovered</strong> (never sent, so not in the transcript or ↑ history); draft text is never repeated in the list, the current composer is never counted or cleared, and switching sends no prompt. Status/clear/remove act <strong>immediately mid-turn</strong> like <kbd>/history</kbd>; open switches sessions and waits like <kbd>/resume</kbd>. A draft whose session is no longer listed can be removed/cleared but not opened; an unknown verb refuses without being repeated; DEMO uses mock sessions and nothing persists; a custom Markdown <kbd>/drafts</kbd> still wins</span></li>
+        <li><kbd>/jump [latest|top|first|last|prev|next|prompt &lt;n&gt;|&lt;n&gt;|status]</kbd> <span>Move around this transcript from the composer (also Jump to latest / Jump to top / Jump to prompt… and Previous/Next prompt in the Ctrl+P palette): bare <kbd>/jump</kbd> (or <kbd>latest</kbd>) is the Latest pill, <kbd>top</kbd> scrolls to the very start, <kbd>first</kbd>/<kbd>last</kbd>/<kbd>prev</kbd>/<kbd>next</kbd> and <kbd>prompt &lt;n&gt;</kbd> land on that prompt outlined like Alt+↑/Alt+↓, and <kbd>status</kbd> counts the prompts and says where the view sits. <strong>Display only</strong> — it scrolls and outlines, sends nothing, fetches nothing and changes nothing stored; prompt numbers count the prompts rendered here (first is 1), so one replaced by compaction is not counted. Every verb acts <strong>immediately mid-turn</strong> like <kbd>/status</kbd>, because reading back is what you do while a turn runs, and it never answers a waiting permission prompt. An unknown word or a number past the end refuses without being repeated and scrolls nothing; DEMO uses a mock transcript; a custom Markdown <kbd>/jump</kbd> still wins</span></li>
+        <li><kbd>/archived [status|show|hide|toggle]</kbd> <span>Show or hide the archived sessions in the sidebar from the composer (also Archived sessions status and Show/Hide archived sessions in the Ctrl+P palette, and the sidebar <kbd>Archived (n)</kbd> toggle): bare <kbd>/archived</kbd> (or <kbd>show</kbd>) expands the section at the bottom of the sidebar and brings the sidebar itself back if it was hidden, <kbd>hide</kbd> puts it away, <kbd>toggle</kbd> flips it, and <kbd>status</kbd> counts them. <strong>Display only</strong> — showing or hiding archives, unarchives and deletes nothing, fetches nothing, and the choice is not stored, so a restart hides the section again. The open session stays visible even when archived and the section is hidden; hidden archived sessions are skipped by Ctrl+Alt+↑/↓ cycling but <kbd>/search</kbd> still finds them, and switching to one still waits for a running turn. Every verb acts <strong>immediately mid-turn</strong> like <kbd>/jump</kbd>, and it never answers a waiting permission prompt; show/hide/toggle refuse while a sidebar rename is open, because re-rendering the list would discard the rename draft (status still reports). An unknown word refuses without being repeated and changes nothing; DEMO uses mock sessions; a custom Markdown <kbd>/archived</kbd> still wins</span></li>
+        <li><kbd>/pinned [status|list|open &lt;n&gt;]</kbd> <span>List the pinned sessions and jump to one from the composer (also Pinned sessions status / Open pinned session… in the Ctrl+P palette; pinned sessions sit at the top of the sidebar): bare <kbd>/pinned</kbd> (or <kbd>status</kbd>/<kbd>list</kbd>) lists them by number in sidebar order (top is 1, the open one marked, at most ten named and the rest counted), and <kbd>open &lt;n&gt;</kbd> (or a bare number) switches to that one. <strong>Listing only</strong> — nothing is fetched, pinned, unpinned or deleted, and there is deliberately no unpin-all verb (<kbd>/unpin</kbd> is this session, the sidebar buttons are any session); switching sends no prompt and changes no pin. Status acts <strong>immediately mid-turn</strong> like <kbd>/archived</kbd> status, open switches sessions and waits like <kbd>/resume</kbd>, and neither answers a waiting permission prompt. An unknown word or a number past the end refuses without being repeated; DEMO uses mock sessions; a custom Markdown <kbd>/pinned</kbd> still wins</span></li>
+        <li><kbd>/thinking [show|hide|status]</kbd> <span>Show or hide the model's reasoning blocks from the composer (also Hide/Show thinking and Thinking status in the Ctrl+P palette): bare <kbd>/thinking</kbd> toggles as before, <kbd>show</kbd>/<kbd>hide</kbd> are explicit — never a toggle, so <kbd>/thinking hide</kbd> twice does not show them again — and <kbd>status</kbd> counts the reasoning blocks rendered in this session and says which state is in force. <strong>Display only</strong> — reasoning is still stored with the session either way and is never sent back to the provider; blocks render collapsed above each reply (click one to expand), and showing mid-stream reveals blocks already rendered plus later deltas, while reasoning streamed while hidden appears on reload from the stored message. Every verb acts <strong>immediately mid-turn</strong> like <kbd>/jump</kbd>, and none answers a waiting permission prompt. An unknown word refuses without being repeated and changes nothing; DEMO uses mock reasoning and persists nothing; a custom Markdown <kbd>/thinking</kbd> still wins</span></li>
+        <li><kbd>/details [show|hide|status]</kbd> <span>Expand or collapse every tool card's arguments and output at once (also Hide/Show tool details and Tool details status in the Ctrl+P palette): bare <kbd>/details</kbd> toggles as before, <kbd>show</kbd>/<kbd>hide</kbd> are explicit and re-apply to every card — so <kbd>/details hide</kbd> also collapses a card you opened by hand, instead of saying already hidden — and <kbd>status</kbd> reports the preference and how many of the expandable cards are actually expanded, which can differ because clicking one card overrides just that card. The choice is remembered and new tool calls start that way. <strong>Display only</strong> — nothing is stored in the session. Every verb acts <strong>immediately mid-turn</strong> like <kbd>/thinking</kbd>, because auditing a running turn's tool calls is the point, and none answers a waiting permission prompt. An unknown word refuses without being repeated and changes nothing; DEMO uses mock tool calls and persists nothing; a custom Markdown <kbd>/details</kbd> still wins</span></li>
+        <li><kbd>!command</kbd> <span>Run a shell command yourself in the project folder; its output is stored in the session for the model (non-interactive, timed, output capped — interactive work belongs in the terminal panel; !!text sends a literal prompt starting with !)</span></li>
+        <li><kbd>Paste / drop</kbd> <span>Attach images to the message (vision models only; max 4, 5 MiB each; <kbd>/attach</kbd> opens the picker, <kbd>/attach status|clear|remove &lt;n&gt;</kbd> manages staged images)</span></li>
+        <li><kbd>Ctrl+Z</kbd> <span>Undo the agent's last file edit (outside text fields; shell changes are not captured)</span></li>
+        <li><kbd>Ctrl+Shift+Z</kbd> <span>Redo the most recently undone edit</span></li>
+        <li><kbd>Ctrl+`</kbd> <span>Toggle terminal panel (<kbd>/terminal</kbd> too; <kbd>/terminal [tab]</kbd> goes to a named/numbered tab)</span></li>
+        <li><kbd>Ctrl+Shift+`</kbd> <span>New terminal tab (each tab is its own shell; double-click a tab to rename)</span></li>
+        <li><kbd>Ctrl+PageUp/PageDown</kbd> <span>Previous / next terminal tab</span></li>
+      </ul>
+      <p class="muted small">On macOS, Cmd works in place of Ctrl. Note: a plain browser tab
+      reserves Ctrl+N for a new window — the shortcut works in the desktop app.</p>
+    </div>
+    </div>
+  </div>
+</div>
+
+<!-- Usage modal -->
+<div class="modal-backdrop" id="usage-modal" hidden>
+  <div class="modal modal-wide" role="dialog" aria-modal="true" aria-labelledby="usage-title">
+    <div class="pane-head">
+      <h2 id="usage-title" class="modal-title" data-i18n="usageTitle">Token usage &amp; cost</h2>
+      <span id="usage-demo" class="badge badge-demo" hidden>DEMO — mock data</span>
+      <div class="spacer"></div>
+      <button class="btn btn-small" id="usage-refresh" data-i18n="refresh">Refresh</button>
+      <button class="btn btn-ghost" data-close="usage-modal" aria-label="Close" data-i18n-attr="aria-label:close">×</button>
+    </div>
+    <div class="modal-body">
+      <p class="muted small">Recorded per provider step from the usage the endpoint itself
+      reports (parent + subagent calls). Cost is <strong>estimated only where pricing is
+      known</strong> — free models, provider-reported pricing, or a
+      <code>model_pricing</code> override in <code>config.json</code> (USD per million
+      tokens, keyed <code>preset::model</code>). Calls with unknown pricing are counted
+      separately, never guessed. An empty panel can also mean your endpoint does not
+      report usage. The <strong>Stats slice</strong> below mirrors
+      <code>boc stats</code>: all time, today (UTC), 7 or 30 UTC calendar days,
+      or this UTC calendar year, optionally this project only (worktree sessions of it included), with a
+      per-tool outcome table (tool name + ok/error only, never arguments or
+      output; errors include denied/refused calls).</p>
+      <div id="usage-body"><p class="muted small">Loading…</p></div>
+    </div>
+  </div>
+</div>
+
+<!-- Command palette -->
+<div class="modal-backdrop palette-backdrop" id="palette-modal" hidden>
+  <div class="modal palette" role="dialog" aria-modal="true" aria-label="Command palette">
+    <input id="palette-input" type="text" placeholder="Type a command, session or model…"
+      aria-label="Command palette search" data-i18n-attr="placeholder:palettePh;aria-label:paletteLabel" role="combobox" aria-expanded="true"
+      aria-controls="palette-list" aria-autocomplete="list" autocomplete="off" spellcheck="false" />
+    <div id="palette-list" role="listbox" aria-label="Commands" data-i18n-attr="aria-label:paletteListLabel"></div>
+    <div class="palette-foot muted small" data-i18n="paletteFoot">↑↓ navigate · Enter run · Esc close</div>
+  </div>
+</div>
+
+<!-- Permission modal -->
+<div class="modal-backdrop" id="permission-modal" hidden>
+  <div class="modal" role="alertdialog" aria-modal="true" aria-labelledby="permission-title" aria-describedby="permission-desc">
+    <div class="pane-head">
+      <h2 id="permission-title" class="modal-title" data-i18n="permTitle">Permission requested</h2>
+      <span class="badge badge-waiting" data-i18n="agentPaused">agent paused</span>
+    </div>
+    <div class="modal-body">
+      <p id="permission-desc" data-i18n="permDesc">The agent wants to run a tool that can change your system.
+      Nothing has run yet — your choice resumes this turn.</p>
+      <p><span class="badge badge-tool" id="permission-tool"></span></p>
+      <pre id="permission-detail" class="code-block" dir="ltr"></pre>
+      <p class="muted small" id="permission-note"></p>
+      <p class="muted small" data-i18n="permNote">“Always allow” remembers this tool so it stops asking. This prompt
+      can't be dismissed with Esc or by clicking outside — answer it, or stop the whole turn.</p>
+      <div class="modal-actions">
+        <button class="btn" id="perm-stop" data-i18n="stopTurn">Stop turn</button>
+        <button class="btn btn-danger" id="perm-deny" data-i18n="deny">Deny</button>
+        <button class="btn" id="perm-always" data-i18n="alwaysAllow">Always allow</button>
+        <button class="btn btn-primary" id="perm-once" data-i18n="allowOnce">Allow once</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Question modal (round 218): the model pauses mid-turn and
+     asks structured questions; dismissing cancels the question
+     (the agent continues without an answer), it never answers
+     on the user's behalf. -->
+<div class="modal-backdrop" id="question-modal" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="question-title" aria-describedby="question-desc">
+    <div class="pane-head">
+      <h2 id="question-title" class="modal-title" data-i18n="questionTitle">The agent has a question</h2>
+      <span class="badge badge-waiting" data-i18n="agentPaused">agent paused</span>
+    </div>
+    <div class="modal-body">
+      <p id="question-desc" data-i18n="questionDesc">Answer to resume this turn, or dismiss — dismissing cancels the question and the agent continues without an answer. Where a custom-answer field is shown, you can type your own answer instead of picking an option.</p>
+      <div id="question-body"></div>
+      <div class="modal-actions">
+        <button class="btn" id="question-dismiss" data-i18n="questionDismiss">Dismiss</button>
+        <button class="btn btn-primary" id="question-submit" data-i18n="questionSubmit">Submit answers</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Generic confirm modal (session delete). Not used for permissions. -->
+<div class="modal-backdrop" id="confirm-modal" hidden>
+  <div class="modal modal-small" role="alertdialog" aria-modal="true" aria-labelledby="confirm-title" aria-describedby="confirm-desc">
+    <div class="pane-head"><h2 id="confirm-title" class="modal-title" data-i18n="confirmTitle">Are you sure?</h2></div>
+    <div class="modal-body">
+      <p id="confirm-desc"></p>
+      <div class="modal-actions">
+        <button class="btn" id="confirm-cancel" data-i18n="cancel">Cancel</button>
+        <button class="btn btn-danger" id="confirm-ok" data-i18n="delete">Delete</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Onboarding wizard (first run; re-runnable from Settings / palette).
+     Steps only change what the user picks inside them: language/theme
+     are UI preferences, the API key goes through set_api_key to the OS
+     keyring (DEMO discards it, labelled), the folder button is the
+     same pick_project_folder as the sidebar. Skip/Esc/finish all mark
+     boc.onboarded so it does not nag; nothing else is persisted. -->
+<div class="modal-backdrop" id="onboarding-modal" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="onboarding-title">
+    <div class="pane-head">
+      <h2 id="onboarding-title" class="modal-title" data-i18n="obTitle">Set up Better OpenCode</h2>
+      <span id="onboarding-step-label" class="muted small"></span>
+      <div class="spacer"></div>
+      <button class="btn btn-ghost" id="onboarding-skip" data-i18n="obSkip">Skip setup</button>
+    </div>
+    <ol id="onboarding-progress" class="onboarding-progress" aria-hidden="true">
+      <li></li><li></li><li></li><li></li>
+    </ol>
+    <div class="modal-body">
+      <section class="onboarding-step" data-ob-step="0">
+        <h3 tabindex="-1" data-ob-heading data-i18n="ob1Title">Welcome</h3>
+        <p class="muted small" data-i18n="ob1Body">A desktop coding agent with one-click MCP connect: pick a model, point it at a project folder, and approve tool calls before they run. This wizard takes a minute, and every step can be skipped and redone later from Settings.</p>
+        <h4 data-i18n="obLanguage">Interface language</h4>
+        <div class="theme-toggle" role="group" aria-label="Language" data-i18n-attr="aria-label:languageGroup">
+          <button type="button" data-ob-locale="en" aria-pressed="true" data-i18n="english">English</button>
+          <button type="button" data-ob-locale="ar" aria-pressed="false" lang="ar" data-i18n="arabic">العربية</button>
+        </div>
+        <h4 data-i18n="obTheme">Theme</h4>
+        <div class="theme-toggle" role="group" aria-label="Theme" data-i18n-attr="aria-label:themeGroup">
+          <button type="button" data-ob-theme="system" aria-pressed="true" data-i18n="themeSystem">System</button>
+          <button type="button" data-ob-theme="light" aria-pressed="false" data-i18n="themeLight">Light</button>
+          <button type="button" data-ob-theme="dark" aria-pressed="false" data-i18n="themeDark">Dark</button>
+        </div>
+      </section>
+      <section class="onboarding-step" data-ob-step="1" hidden>
+        <h3 tabindex="-1" data-ob-heading data-i18n="ob2Title">Model + API key</h3>
+        <p class="muted small" data-i18n="ob2Body">Models come from OpenCode Zen, Inferway, UncensoredLabs, Experiential Labs, OpenRouter, or any OpenAI-compatible endpoint you configure in Settings. Most need your own API key (free tiers included) — paste one here, or skip and add it later in Settings.</p>
+        <div class="key-field">
+          <label for="ob-provider" data-i18n="obProvider">Provider</label>
+          <select id="ob-provider"></select>
+          <span></span>
+        </div>
+        <div class="key-field">
+          <label for="ob-api-key" data-i18n="obApiKey">API key</label>
+          <input id="ob-api-key" type="password" autocomplete="off" spellcheck="false"
+                 placeholder="Paste API key" data-i18n-attr="placeholder:obApiKeyPh" />
+          <button type="button" class="btn btn-small" id="ob-save-key" data-i18n="obSaveKey">Save key</button>
+        </div>
+        <p class="muted small" data-i18n="obKeyNote">The key goes straight to the app backend's OS keyring. It is never kept in browser storage, never logged, and never shown again.</p>
+        <div id="ob-key-demo" class="demo-note" hidden data-i18n="obKeyDemo">DEMO: keys typed here are discarded, not stored anywhere.</div>
+        <p id="ob-key-status" class="muted small" role="status"></p>
+      </section>
+      <section class="onboarding-step" data-ob-step="2" hidden>
+        <h3 tabindex="-1" data-ob-heading data-i18n="ob3Title">Project folder + tools</h3>
+        <p class="muted small" data-i18n="ob3Body">The agent reads and edits inside one project folder per session. You can change it any time from the sidebar, and worktree sessions give parallel work its own checkout.</p>
+        <p class="muted small"><span data-i18n="obProjectCurrent">Current project folder:</span>
+          <code id="ob-project-path" dir="ltr">—</code></p>
+        <div class="modal-actions onboarding-actions">
+          <button type="button" class="btn" id="ob-pick-project" data-i18n="obChooseFolder">Choose project folder…</button>
+        </div>
+        <div id="ob-folder-demo" class="demo-note" hidden data-i18n="obFolderDemo">DEMO: folder picking needs the desktop backend — the mock path stays.</div>
+        <p class="muted small" data-i18n="obMcpBody">MCP servers (Drive, GitHub, Notion, …) connect in one click from the catalog — OAuth sign-in in your browser, no JSON editing. You can open the catalog at the end of this wizard.</p>
+      </section>
+      <section class="onboarding-step" data-ob-step="3" hidden>
+        <h3 tabindex="-1" data-ob-heading data-i18n="ob4Title">Plan, Build, permissions</h3>
+        <p class="muted small" data-i18n="ob4Plan">Plan mode is read-only: the agent investigates and proposes a plan. It cannot edit files, run commands, or use MCP tools.</p>
+        <p class="muted small" data-i18n="ob4Build">Build mode is the full toolset. Writes, edits, shell commands and MCP calls ask for your permission first — nothing runs until you answer.</p>
+        <p class="muted small" data-i18n="ob4Keys">Handy keys: Ctrl+P command palette · Ctrl+K model · Ctrl+N new session · Shift+Tab Plan/Build · @ attaches a project file.</p>
+        <p class="muted small" data-i18n="ob4Body">That's the whole setup. Anything here can be changed later in Settings, and this wizard can be re-run from Settings, the command palette, or by typing /setup.</p>
+        <div class="modal-actions onboarding-actions">
+          <button type="button" class="btn" id="ob-finish-mcp" data-i18n="obConnectMcp">Finish + connect MCP servers</button>
+          <button type="button" class="btn btn-primary" id="ob-finish" data-i18n="obStartChatting">Start chatting</button>
+        </div>
+      </section>
+      <div class="modal-actions onboarding-nav">
+        <button type="button" class="btn" id="onboarding-back" data-i18n="obBack">Back</button>
+        <span class="spacer"></span>
+        <button type="button" class="btn btn-primary" id="onboarding-next" data-i18n="obNext">Next</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="toast" role="status" aria-live="polite" hidden></div>
+
+<script src="app.js"></script>
+</body>
+</html>

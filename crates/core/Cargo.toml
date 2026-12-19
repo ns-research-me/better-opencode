@@ -1,0 +1,29 @@
+[package]
+name = "boc-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["full"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls-native-roots"] }
+futures-util = "0.3"
+async-trait = "0.1"
+rusqlite = { version = "0.44", features = ["bundled"] }
+portable-pty = "0.9"
+similar = "3"
+dirs = "7"
+uuid = { version = "1", features = ["v4"] }
+anyhow = "1"
+# OAuth 2.1 PKCE (oauth.rs) + OS keyring secret storage (keyring_store.rs)
+keyring = "4"
+sha2 = "0.11"
+base64 = { version = "0.23", default-features = false, features = ["std"] }
+url = "2"
+getrandom = "0.4"
+# Round 345: OpenCode `grep` regex tool. Already in the tree
+# transitively (Cargo.lock 1.13.2); linear-time matching, no
+# backtracking, so a hostile pattern cannot hang a turn.
+regex = { version = "1", default-features = false, features = ["std", "unicode"] }

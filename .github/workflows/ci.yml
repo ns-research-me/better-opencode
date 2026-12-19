@@ -1,0 +1,127 @@
+# PARKED — prepared locally, NOT published.
+# This file exists only in the local working copy. It has not been
+# pushed to any remote and runs nowhere until the owner approves
+# publishing the repo + enabling Actions (see docs/RELEASING.md).
+# When approved and pushed as-is, it tests the headless workspace on
+# Linux/Windows/macOS and syntax-checks the UI. It publishes nothing:
+# no releases, no artifacts beyond the job logs, read-only token.
+name: CI (parked — not published)
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: cargo test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+      # src-tauri is excluded from the workspace on purpose: the
+      # headless core/CLI test everywhere without GUI libraries.
+      - name: Test workspace (core + CLI)
+        run: cargo test --workspace
+      # The Tauri shell is workspace-excluded (GUI libs), so stub-
+      # type-check + unit-test it against real boc-core on Linux;
+      # the real Windows bundle is windows-build.yml's proof.
+      - name: Shell stub type-check + tests
+        if: matrix.os == 'ubuntu-latest'
+        run: python3 scripts/check-shell-stub.py
+      - name: CLI smoke (commands + update stub, no network)
+        shell: bash
+        run: |
+          cargo run -q -p boc-cli -- commands
+          cargo run -q -p boc-cli -- update check
+
+      # Round 427: failure evidence for the fix loop (versions +
+      # target listing; full log is on the run page). Never
+      # masks the original failure; publishes nothing.
+      - name: Collect failure diagnostics (no secrets)
+        if: failure()
+        shell: bash
+        run: |
+          mkdir -p ci-diagnostics
+          {
+            echo "run: $GITHUB_WORKFLOW #$GITHUB_RUN_NUMBER attempt $GITHUB_RUN_ATTEMPT"
+            echo "sha: $GITHUB_SHA"
+            echo "runner: $RUNNER_OS $RUNNER_ARCH"
+            rustc --version || true
+            cargo --version || true
+          } > ci-diagnostics/versions.txt
+          ls -la target/debug 2>/dev/null > ci-diagnostics/listing_target_debug.txt || echo "absent: target/debug" > ci-diagnostics/listing_target_debug.txt
+          exit 0
+      - name: Upload failure diagnostics (not a release)
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-failure-diagnostics-${{ matrix.os }}
+          path: ci-diagnostics/**
+          if-no-files-found: ignore
+          retention-days: 14
+
+  ui:
+    name: UI syntax check
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: node --check (no build step exists to run)
+        run: |
+          node --check ui/app.js
+          node --check ui/i18n.js
+          node --check ui/theme-init.js
+          node --check scripts/check-ui.mjs
+          node --check scripts/screenshots.mjs
+      - name: UI unit tests
+        run: node --test "tests/ui/*.test.mjs"
+      - name: Docs site builds, internal links OK
+        run: python3 scripts/build-docs-site.py --check
+      # Dependency CVE check of BOTH lockfiles (OSV/RustSec).
+      # Fails closed if it cannot reach OSV.
+      - name: Dependency audit (both lockfiles)
+        run: python3 scripts/audit-deps.py
+      - name: Collect failure diagnostics (no secrets)
+        if: failure()
+        shell: bash
+        run: |
+          mkdir -p ci-diagnostics
+          {
+            echo "run: $GITHUB_WORKFLOW #$GITHUB_RUN_NUMBER attempt $GITHUB_RUN_ATTEMPT"
+            echo "sha: $GITHUB_SHA"
+            node --version || true
+            python3 --version || true
+          } > ci-diagnostics/versions.txt
+          exit 0
+      - name: Upload failure diagnostics (not a release)
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-ui-failure-diagnostics
+          path: ci-diagnostics/**
+          if-no-files-found: ignore
+          retention-days: 14

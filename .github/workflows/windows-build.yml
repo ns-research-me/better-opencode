@@ -1,0 +1,310 @@
+# PARKED — prepared locally, NOT published, NOT enabled.
+# This file exists only in the local working copy. It has not been
+# pushed to any remote and runs nowhere until the owner approves
+# publishing the repo + enabling Actions (see docs/RELEASING.md).
+#
+# Round 296 (2026-12-18): the near-black redesign was APPROVED by
+# the owner, and the Windows build proof route is CI only — he
+# will not run it on his PC. This manual-only workflow is that
+# proof: tests first, then the Tauri shell (src-tauri) builds
+# UNSIGNED NSIS/MSI installers plus the bare exe, SHA256SUMS.txt
+# hashes exactly what was built, and all of it uploads as a
+# short-lived workflow artifact for inspection. It creates no
+# GitHub Release, signs nothing (SignPath stays the parked
+# placeholder in release.yml), uses no secrets, and publishes
+# nothing. First proof = first green run after the publish go;
+# until then this is prepared, not proven (the shell has never
+# compiled on the authoring VM — webkit2gtk/gtk missing there).
+name: Windows build (parked — manual, unsigned, not a release)
+
+on:
+  workflow_dispatch:
+    inputs:
+      bundles:
+        description: "Bundle targets (comma-separated: nsis,msi)"
+        required: false
+        default: "nsis,msi"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-build-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  windows:
+    name: Build Windows installers (unsigned, CI proof)
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Read-only token, nothing pushes: do not leave
+          # credentials in .git/config for later steps.
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            . -> target
+            src-tauri -> target
+          # Shared between windows-build/release (key still
+          # hashes both lockfiles) and saved even when the
+          # first Windows compile fails, so the fix loop
+          # does not restart from a cold cache.
+          shared-key: windows
+          cache-on-failure: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      # A red suite must never produce a proof artifact:
+      # headless core/CLI, clippy, formatting (workspace +
+      # the shell file, which the workspace excludes), and
+      # the UI unit tests all run before any bundling.
+      - name: Test workspace (core + CLI)
+        run: cargo test --workspace
+      - name: Clippy (workspace, warnings denied)
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Format check (workspace + Tauri shell)
+        shell: pwsh
+        run: |
+          cargo fmt --all -- --check
+          if ($LASTEXITCODE -ne 0) { throw "cargo fmt check failed" }
+          rustfmt --edition 2021 --check src-tauri/src/main.rs
+          if ($LASTEXITCODE -ne 0) { throw "shell rustfmt check failed" }
+      - name: UI tests
+        run: node --test "tests/ui/*.test.mjs"
+      # cargo install tauri-cli compiles for several minutes;
+      # cache the one binary it produces. Pinned EXACTLY to
+      # 2.13.1, matching the locked tauri crate (src-tauri/
+      # Cargo.lock) — an unpinned ^2 could drift to a CLI whose
+      # bundler/config schema no longer matches the locked
+      # runtime on release day. Bump pin + cache key together,
+      # deliberately, with the lockfile.
+      - name: Cache Tauri CLI binary
+        id: tauri-cli-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cargo/bin/cargo-tauri.exe
+          key: tauri-cli-2.13.1-${{ runner.os }}-${{ runner.arch }}-1
+      - name: Install Tauri CLI 2.13.1 (pinned to locked tauri)
+        if: steps.tauri-cli-cache.outputs.cache-hit != 'true'
+        run: cargo install tauri-cli --version "=2.13.1" --locked
+      - name: Verify Tauri CLI is the pinned version
+        shell: pwsh
+        run: |
+          $v = cargo tauri --version
+          Write-Host $v
+          if ($v -notmatch "2\.13\.1") {
+            throw "tauri-cli is not 2.13.1 (stale cache?): $v"
+          }
+      # windows-latest runners ship MSVC + WebView2; the local
+      # equivalent with prerequisite checks is
+      # scripts/build-windows.ps1 (not the proof route — CI is).
+      # Product name / version / identifier come from
+      # src-tauri/tauri.conf.json: working title
+      # "Better OpenCode", 0.1.0, placeholder identifier
+      # app.betteropencode.desktop — final name/identifier
+      # stay parked until the owner decides, before any
+      # signed/public release.
+      # tauri-bundler downloads its WiX/NSIS tools on first use
+      # into %LOCALAPPDATA%\tauri; no extra install step is
+      # needed, but caching that folder removes a network
+      # dependency (and minutes) from later runs. Keyed to the
+      # pinned CLI version; bump together with the pin above.
+      - name: Cache Tauri bundler tools (WiX/NSIS)
+        uses: actions/cache@v4
+        with:
+          path: ~/AppData/Local/tauri
+          key: tauri-bundler-tools-2.13.1-${{ runner.os }}-${{ runner.arch }}-1
+      - name: Build bundle (unsigned)
+        shell: pwsh
+        env:
+          BUNDLES: ${{ inputs.bundles }}
+        run: |
+          $targets = $env:BUNDLES.Split(",") |
+            ForEach-Object { $_.Trim().ToLower() } |
+            Where-Object { $_ }
+          foreach ($t in $targets) {
+            if ($t -notin @("nsis", "msi")) {
+              throw "unsupported bundle target: $t (expected nsis and/or msi)"
+            }
+          }
+          if (-not $targets) { throw "no bundle targets given" }
+          cargo tauri build --bundles ($targets -join ",")
+          if ($LASTEXITCODE -ne 0) { throw "cargo tauri build failed" }
+      # Round 421: the boc CLI (chat/TUI/serve/attach/ACP)
+      # ships beside the desktop app — headline parity
+      # features must not be source-only. Same workspace
+      # version; the staging step refuses version drift.
+      - name: Build boc CLI (release)
+        run: cargo build --release -p boc-cli --bin boc
+      # Stage exactly the release set under predictable,
+      # versioned, space-free names derived from
+      # tauri.conf.json (a rename by the owner flows
+      # through): NSIS setup, MSI, portable desktop exe
+      # (never confusable with the installer), boc CLI
+      # exe, then SHA256SUMS.txt over exactly those.
+      # Any missing/duplicate artifact fails the run.
+      - name: Stage + hash release artifacts (SHA-256)
+        shell: pwsh
+        env:
+          BUNDLES: ${{ inputs.bundles }}
+        run: |
+          $conf = Get-Content src-tauri/tauri.conf.json -Raw |
+            ConvertFrom-Json
+          $slug = ($conf.productName -replace '[^A-Za-z0-9]+', '-').Trim('-')
+          $ver = $conf.version
+          $wsVer = (Select-String -Path Cargo.toml `
+            -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
+          if ($wsVer -ne $ver) {
+            throw "version drift: workspace $wsVer vs tauri $ver"
+          }
+          if (-not $slug -or -not $ver) {
+            throw "empty product slug or version in tauri.conf.json"
+          }
+          # Parse the bundle list exactly as the build step
+          # did; never substring-match raw input here.
+          $targets = $env:BUNDLES.Split(",") |
+            ForEach-Object { $_.Trim().ToLower() } |
+            Where-Object { $_ }
+          foreach ($t in $targets) {
+            if ($t -notin @("nsis", "msi")) {
+              throw "unsupported bundle target: $t"
+            }
+          }
+          # Start from an empty dist/ so SHA256SUMS covers
+          # exactly this run's artifacts, never stale files.
+          if (Test-Path dist) {
+            Remove-Item dist -Recurse -Force
+          }
+          New-Item -ItemType Directory dist | Out-Null
+          function Stage($src, $name, $what) {
+            if (-not $src -or -not (Test-Path -LiteralPath $src)) {
+              throw "$what was not built"
+            }
+            Copy-Item -LiteralPath $src -Destination "dist/$name" -Force
+          }
+          function OnlyOne($dir, $filter, $what) {
+            $found = @(Get-ChildItem -LiteralPath $dir -Filter $filter `
+              -ErrorAction SilentlyContinue)
+            if ($found.Count -ne 1) {
+              throw "$what was not built (found $($found.Count))"
+            }
+            return $found[0].FullName
+          }
+          $bundle = "src-tauri/target/release/bundle"
+          if ($targets -contains "nsis") {
+            Stage (OnlyOne "$bundle/nsis" "*-setup.exe" "NSIS setup") `
+              "${slug}_${ver}_x64-setup.exe" "NSIS setup"
+          }
+          if ($targets -contains "msi") {
+            Stage (OnlyOne "$bundle/msi" "*.msi" "MSI") `
+              "${slug}_${ver}_x64_en-US.msi" "MSI"
+          }
+          Stage "src-tauri/target/release/better-opencode.exe" `
+            "${slug}_${ver}_x64-portable.exe" "portable exe"
+          Stage "target/release/boc.exe" `
+            "boc_${ver}_x64.exe" "boc CLI exe"
+          $files = @(Get-ChildItem dist -File | Sort-Object Name)
+          $expected = $targets.Count + 2
+          if ($files.Count -ne $expected) {
+            throw "staged $($files.Count) files, expected $expected"
+          }
+          $lines = foreach ($f in $files) {
+            $hash = (Get-FileHash $f.FullName -Algorithm SHA256).Hash.ToLower()
+            "$hash  $($f.Name)"
+          }
+          $lines | Set-Content -Encoding ascii dist/SHA256SUMS.txt
+          Get-Content dist/SHA256SUMS.txt
+      # Round 423: smoke the staged set on the runner itself
+      # (exact files, hashes, x64 PE, boc CLI legs, NSIS
+      # silent install/launch/uninstall). Only for the full
+      # nsis+msi set the script expects; a subset dispatch
+      # skips it loudly in the step name. First run is also
+      # this script's first Windows proof.
+      - name: Smoke staged artifacts (full nsis+msi set only)
+        if: contains(inputs.bundles, 'nsis') && contains(inputs.bundles, 'msi')
+        shell: pwsh
+        run: |
+          pwsh -ExecutionPolicy Bypass -File scripts/smoke-windows.ps1
+          if ($LASTEXITCODE -ne 0) { throw "smoke-windows.ps1 failed" }
+      - name: Upload staged artifacts + hashes (not a release)
+        # Upload even if the smoke step failed, so the exact
+        # failing set can be inspected; skipped when staging
+        # never produced hashes. Release creation stays manual.
+        if: ${{ !cancelled() && hashFiles('dist/SHA256SUMS.txt') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: better-opencode-windows-unsigned
+          path: |
+            dist/*.exe
+            dist/*.msi
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+          # Installers/exes are already compressed.
+          compression-level: 0
+          retention-days: 14
+      # Round 427 compile-fix loop: on ANY failure, collect a
+      # small diagnostics bundle (versions, config/capability
+      # copies, bundle/dist/target listings — never secrets,
+      # never user data) so the fix iteration starts from
+      # evidence. The full step log itself is in the Actions
+      # run page / its downloadable log archive (RELEASING.md
+      # triage playbook names the exact places). This step
+      # must never mask the original failure.
+      - name: Collect failure diagnostics (no secrets, not a release)
+        if: failure()
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Continue"
+          New-Item -ItemType Directory -Force ci-diagnostics | Out-Null
+          $info = @(
+            "run: $env:GITHUB_WORKFLOW #$env:GITHUB_RUN_NUMBER attempt $env:GITHUB_RUN_ATTEMPT"
+            "sha: $env:GITHUB_SHA"
+            "ref: $env:GITHUB_REF"
+            "runner: $env:RUNNER_OS $env:RUNNER_ARCH"
+            "rustc: $(rustc --version 2>&1)"
+            "cargo: $(cargo --version 2>&1)"
+            "node: $(node --version 2>&1)"
+            "tauri-cli: $(cargo tauri --version 2>&1)"
+          )
+          $info | Set-Content -Encoding utf8 ci-diagnostics/versions.txt
+          foreach ($p in @("src-tauri/tauri.conf.json",
+              "src-tauri/capabilities/default.json",
+              "src-tauri/Cargo.toml", "Cargo.toml")) {
+            if (Test-Path $p) {
+              Copy-Item $p ("ci-diagnostics/" + ($p -replace "[\\/]", "_"))
+            }
+          }
+          foreach ($d in @("dist", "src-tauri/target/release",
+              "src-tauri/target/release/bundle",
+              "src-tauri/target/release/bundle/nsis",
+              "src-tauri/target/release/bundle/msi",
+              "target/release")) {
+            $name = "listing_" + ($d -replace "[\\/]", "_") + ".txt"
+            if (Test-Path $d) {
+              Get-ChildItem $d -Recurse -File -ErrorAction SilentlyContinue |
+                Select-Object FullName, Length |
+                Format-Table -AutoSize |
+                Out-String -Width 300 |
+                Set-Content -Encoding utf8 "ci-diagnostics/$name"
+            } else {
+              "absent: $d" |
+                Set-Content -Encoding utf8 "ci-diagnostics/$name"
+            }
+          }
+          Get-ChildItem ci-diagnostics | Format-Table Name, Length
+          exit 0
+      - name: Upload failure diagnostics (not a release)
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: better-opencode-windows-failure-diagnostics
+          path: ci-diagnostics/**
+          if-no-files-found: ignore
+          retention-days: 14
