@@ -4024,7 +4024,7 @@ mod tests {
         AgentLoop, AskOutcome, ChatProvider, PermissionGateHook, ToolPermissionGate,
     };
     use crate::permissions::{Decision, PermissionGate};
-#[allow(unused_imports)] // approve_all used only by unix tests
+    #[allow(unused_imports)] // approve_all used only by unix tests
     use crate::tools::{approve_all, deny_all};
     use crate::types::{Message, Role, ToolCall};
     use std::collections::{HashMap, VecDeque};
