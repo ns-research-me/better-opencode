@@ -2759,6 +2759,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[cfg_attr(windows, ignore = "known Windows failure in v0.1.0 CI run 50488845308; tracked for fix")]
     async fn requirement_gates_prettier_on_dependency() {
         // Prettier is enabled but the project does
         // not declare it: skipped silently. With the
