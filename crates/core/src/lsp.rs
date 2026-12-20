@@ -108,7 +108,7 @@
 //! repeat calls do not.
 
 use std::collections::{BTreeMap, HashMap};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::process::Stdio;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -1806,7 +1806,28 @@ fn find_subslice(haystack: &[u8], needle: &[u8]) -> Option<usize> {
 /// `file://` URI for an absolute path, percent-encoding the bytes
 /// that need it (spaces, `#`, non-ASCII, …).
 pub fn path_to_uri(path: &Path) -> String {
-    let text = path.to_string_lossy().replace('\\', "/");
+    // Windows `fs::canonicalize` returns verbatim paths
+    // (`\\?\C:\...`, `\\?\UNC\server\share\...`); encoding one
+    // verbatim would yield `file:////?/C:/...`, where `?` starts
+    // a query and the drive is lost. Strip the prefix (restoring
+    // the plain UNC spelling) so the URI names the same file a
+    // language server would open. The pooled root is stored
+    // canonicalized, so `rootUri`/`workspaceFolders` and every
+    // didOpen URI under it hit this on Windows.
+    #[cfg(windows)]
+    let raw = {
+        let raw = path.to_string_lossy();
+        if let Some(rest) = raw.strip_prefix(r"\\?\UNC\") {
+            format!(r"\\{rest}")
+        } else if let Some(rest) = raw.strip_prefix(r"\\?\") {
+            rest.to_string()
+        } else {
+            raw.into_owned()
+        }
+    };
+    #[cfg(not(windows))]
+    let raw = path.to_string_lossy().into_owned();
+    let text = raw.replace('\\', "/");
     let mut uri = String::from("file://");
     if !text.starts_with('/') {
         uri.push('/');
@@ -1862,10 +1883,17 @@ pub fn uri_to_path(uri: &str) -> Option<PathBuf> {
 
 fn parse_diagnostics(uri: &str, params: &Value, root: &Path) -> (Vec<Diagnostic>, usize) {
     let path = uri_to_path(uri);
+    // The pooled root is stored canonicalized while didOpen URIs
+    // keep the spelling the file was opened with, so on a
+    // symlinked root (macOS `/var` -> `/private/var`) a lexical
+    // `strip_prefix(root)` misses every in-project file and all
+    // diagnostics were discarded as outside. Match lexically
+    // and canonically, but still reject `..`/symlink escapes
+    // (see `relative_under_root`).
     let (display, inside) = match &path {
-        Some(p) => match p.strip_prefix(root) {
-            Ok(rel) => (rel.to_string_lossy().replace('\\', "/"), true),
-            Err(_) => (p.to_string_lossy().replace('\\', "/"), false),
+        Some(p) => match relative_under_root(p, root) {
+            Some(rel) => (rel.to_string_lossy().replace('\\', "/"), true),
+            None => (p.to_string_lossy().replace('\\', "/"), false),
         },
         None => (uri.to_string(), false),
     };
@@ -4151,31 +4179,81 @@ fn clean_server_line(text: &str) -> String {
     clean_server_text(&text.replace(['\n', '\r', '\t'], " "), 200)
 }
 
+/// A relative path that stays put: non-empty and made only of
+/// normal components. `strip_prefix` is purely lexical, so
+/// `root/../outside.rs` strips to `../outside.rs`; that (and
+/// `.`/root/prefix components) must never count as inside.
+fn plain_relative(rel: &Path) -> Option<PathBuf> {
+    if rel.as_os_str().is_empty()
+        || !rel
+            .components()
+            .all(|component| matches!(component, Component::Normal(_)))
+    {
+        return None;
+    }
+    Some(rel.to_path_buf())
+}
+
+/// Canonical form of `path` even when its tail does not exist
+/// yet: canonicalize the deepest existing ancestor (resolving
+/// symlinks and `..` in that part the way the OS does) and
+/// re-append the missing tail. Falls back to `path` itself
+/// when no ancestor canonicalizes.
+fn canonicalize_lenient(path: &Path) -> PathBuf {
+    for ancestor in path.ancestors() {
+        if let Ok(canon) = ancestor.canonicalize() {
+            return match path.strip_prefix(ancestor) {
+                Ok(tail) if !tail.as_os_str().is_empty() => canon.join(tail),
+                _ => canon,
+            };
+        }
+    }
+    path.to_path_buf()
+}
+
+/// Project-relative path when `path` canonically lands inside
+/// `root`: both sides go through [`canonicalize_lenient`], so
+/// a symlinked spelling of the root matches, a not-yet-created
+/// in-root file still counts, and a symlink (or `..`) escaping
+/// the root does not — including through a symlinked directory
+/// whose target file does not exist yet.
+fn canonical_inside(path: &Path, root: &Path) -> Option<PathBuf> {
+    let canon_path = canonicalize_lenient(path);
+    let canon_root = canonicalize_lenient(root);
+    plain_relative(canon_path.strip_prefix(&canon_root).ok()?)
+}
+
+/// Project-relative path for `path` under `root`, matching
+/// both spellings: lexical (against the root as given and
+/// against its canonical form) for the display path, gated on
+/// the canonical check so `..` and symlink escapes are
+/// rejected; when only the canonical spelling matches (the
+/// file was opened through a symlinked root, macOS
+/// `/var` -> `/private/var`, while the pooled root is stored
+/// canonicalized — or the reverse), the canonical relative
+/// path is used instead of discarding the result.
+fn relative_under_root(path: &Path, root: &Path) -> Option<PathBuf> {
+    let lexical = path
+        .strip_prefix(root)
+        .ok()
+        .and_then(plain_relative)
+        .or_else(|| {
+            let canon_root = root.canonicalize().ok()?;
+            path.strip_prefix(&canon_root).ok().and_then(plain_relative)
+        });
+    // The canonical check is the gate, not a fallback: a
+    // lexical hit that canonically lands outside (symlink
+    // escape) is outside, full stop.
+    let canonical = canonical_inside(path, root)?;
+    Some(lexical.unwrap_or(canonical))
+}
+
 /// Project-relative display path for a server URI,
 /// or `None` when it lands outside the root
 /// (including via a symlink) or is not a file URI.
 fn relative_inside_root(uri: &str, root: &Path) -> Option<String> {
     let path = uri_to_path(uri)?;
-    let rel = path
-        .strip_prefix(root)
-        .ok()
-        .map(|rel| rel.to_path_buf())
-        .or_else(|| {
-            let canon_root = root.canonicalize().ok()?;
-            path.strip_prefix(&canon_root)
-                .ok()
-                .map(|rel| rel.to_path_buf())
-        })?;
-    if rel.as_os_str().is_empty() {
-        return None;
-    }
-    // Symlink escape: an existing file must still
-    // canonicalize inside the canonical root.
-    if let (Ok(canon), Ok(canon_root)) = (path.canonicalize(), root.canonicalize()) {
-        if !canon.starts_with(&canon_root) {
-            return None;
-        }
-    }
+    let rel = relative_under_root(&path, root)?;
     Some(rel.to_string_lossy().replace('\\', "/"))
 }
 
@@ -4904,11 +4982,136 @@ mod tests {
         ignore = "known Windows failure in v0.1.0 CI run 50488845308; tracked for fix"
     )]
     fn uri_round_trip() {
-        let path = PathBuf::from("/home/user/my project/src/#main.rs");
+        // Platform-aware (was ignored on Windows with a
+        // hardcoded Unix path, masking Windows URI
+        // regressions): spaces/`#` percent-encode and the
+        // URI parses back to the same path on both.
+        #[cfg(windows)]
+        let (path, prefix) = (
+            PathBuf::from(r"C:\Users\user\my project\src\#main.rs"),
+            "file:///C:/Users/user/my%20project/",
+        );
+        #[cfg(not(windows))]
+        let (path, prefix) = (
+            PathBuf::from("/home/user/my project/src/#main.rs"),
+            "file:///home/user/my%20project/",
+        );
         let uri = path_to_uri(&path);
-        assert!(uri.starts_with("file:///home/user/my%20project/"), "{uri}");
+        assert!(uri.starts_with(prefix), "{uri}");
         assert_eq!(uri_to_path(&uri), Some(path));
         assert_eq!(uri_to_path("https://example.com/x"), None);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn verbatim_root_paths_become_plain_file_uris() {
+        // `fs::canonicalize` hands back verbatim paths on
+        // Windows and the pooled root is stored that way;
+        // the URI must name the plain drive/UNC path, not
+        // `file:////?/C:/...` (`?` would start a query).
+        let drive = PathBuf::from(r"\\?\C:\project\src\main.rs");
+        assert_eq!(path_to_uri(&drive), "file:///C:/project/src/main.rs");
+        assert_eq!(
+            uri_to_path(&path_to_uri(&drive)),
+            Some(PathBuf::from(r"C:\project\src\main.rs"))
+        );
+        // UNC restores the `\\server\share` spelling before
+        // encoding (the `file:////server/...` form matches
+        // the pre-existing non-verbatim UNC handling).
+        let unc = PathBuf::from(r"\\?\UNC\server\share\project\main.rs");
+        assert_eq!(path_to_uri(&unc), "file:////server/share/project/main.rs");
+        let plain_unc = PathBuf::from(r"\\server\share\project\main.rs");
+        assert_eq!(path_to_uri(&unc), path_to_uri(&plain_unc));
+    }
+
+    #[test]
+    fn diagnostics_use_canonical_root_without_dropping_in_root_uris() {
+        // Bug 1: the pooled root is canonicalized, the
+        // didOpen URI keeps the opened spelling. On a
+        // symlinked root (macOS `/var` -> `/private/var`)
+        // those differ and every diagnostic used to be
+        // discarded as outside the project.
+        let root = temp_project();
+        let file = root.join("src/main.rs");
+        std::fs::write(&file, "fn main() {}\n").unwrap();
+        let canon_root = root.canonicalize().unwrap();
+        let params = json!({"diagnostics": [{
+            "range": {"start": {"line": 0, "character": 0},
+                      "end": {"line": 0, "character": 2}},
+            "severity": 1, "message": "boom"
+        }]});
+        // Lexical URI against the canonical root, and the
+        // reverse pairing, both stay in-project.
+        for (uri, against) in [
+            (path_to_uri(&file), &canon_root),
+            (path_to_uri(&canon_root.join("src/main.rs")), &root),
+        ] {
+            let (diags, outside) = parse_diagnostics(&uri, &params, against);
+            assert_eq!(outside, 0, "{uri} vs {}", against.display());
+            assert_eq!(diags.len(), 1, "{uri}");
+            assert_eq!(diags[0].path, "src/main.rs");
+            assert_eq!(
+                relative_inside_root(&uri, against).as_deref(),
+                Some("src/main.rs")
+            );
+        }
+        // A not-yet-created in-root file still counts
+        // (canonicalize_lenient re-appends the tail).
+        let missing = path_to_uri(&root.join("src/not_yet.rs"));
+        assert_eq!(
+            relative_inside_root(&missing, &canon_root).as_deref(),
+            Some("src/not_yet.rs")
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn root_parent_dir_escape_is_outside_even_when_missing() {
+        // Bug 3: `root/../outside.rs` strips lexically to
+        // `../outside.rs`; when the file does not exist the
+        // old canonicalize check was skipped and it counted
+        // as inside. It is outside, existing or not.
+        let root = temp_project();
+        let params = json!({"diagnostics": [{
+            "range": {"start": {"line": 0, "character": 0},
+                      "end": {"line": 0, "character": 2}},
+            "severity": 1, "message": "boom"
+        }]});
+        let escape = path_to_uri(&root.join("../outside.rs"));
+        let (diags, outside) = parse_diagnostics(&escape, &params, &root);
+        assert!(diags.is_empty(), "{escape}");
+        assert_eq!(outside, 1);
+        assert_eq!(relative_inside_root(&escape, &root), None);
+        // The root itself is not a file inside the root.
+        assert_eq!(relative_inside_root(&path_to_uri(&root), &root), None);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn symlink_escape_is_outside_even_when_target_missing() {
+        // Bug 3, symlink form: a directory inside the root
+        // linking out of it. The existing file and a
+        // not-yet-created file under the link both land
+        // canonically outside and must be rejected, while a
+        // link that stays inside the root still resolves.
+        let root = temp_project();
+        let outside_dir = temp_project();
+        std::fs::write(outside_dir.join("dep.rs"), "fn dep() {}\n").unwrap();
+        std::os::unix::fs::symlink(&outside_dir, root.join("linked-out")).unwrap();
+        std::os::unix::fs::symlink(root.join("src"), root.join("linked-in")).unwrap();
+        std::fs::write(root.join("src/main.rs"), "fn main() {}\n").unwrap();
+        for escaped in ["linked-out/dep.rs", "linked-out/not_yet.rs"] {
+            let uri = path_to_uri(&root.join(escaped));
+            assert_eq!(relative_inside_root(&uri, &root), None, "{escaped}");
+        }
+        let inside = path_to_uri(&root.join("linked-in/main.rs"));
+        assert_eq!(
+            relative_inside_root(&inside, &root).as_deref(),
+            Some("linked-in/main.rs")
+        );
+        let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(&outside_dir);
     }
 
     #[test]
@@ -6156,6 +6359,37 @@ while True:
         assert_eq!(pool.len(), 0);
         let _ = std::fs::remove_dir_all(&root);
         let _ = std::fs::remove_dir_all(&other);
+    }
+
+    /// Bug 1 regression: project reached through a symlinked
+    /// root (macOS `/var` -> `/private/var` in CI). The pool
+    /// stores the canonical root while didOpen URIs keep the
+    /// symlinked spelling the file was opened with; the
+    /// in-root error must survive, not be omitted as
+    /// outside the project root.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn pool_keeps_diagnostics_when_root_is_reached_through_symlink() {
+        if find_on_path("python3").is_none() {
+            eprintln!("skipping: python3 not available for fake LSP server");
+            return;
+        }
+        let root = pooled_project(true);
+        let wrapper = pooled_fake_server(&root, false);
+        let link = std::env::temp_dir().join(format!("boc-lsp-test-link-{}", uuid::Uuid::new_v4()));
+        std::os::unix::fs::symlink(&root, &link).unwrap();
+        let pool = Arc::new(LspPool::new());
+        let tool = LspDiagnosticsTool::with_binary_override(wrapper).with_pool(pool.clone());
+        let ctx = ToolContext::new(&link);
+        let args = json!({"path": "src/main.rs", "timeout_secs": 20});
+        let out = tool.execute(&ctx, &args).await.unwrap();
+        assert!(out.contains("1 error(s)"), "{out}");
+        assert!(out.contains("src/main.rs"), "{out}");
+        assert!(out.contains("bad code"), "{out}");
+        assert!(!out.contains("outside the project root"), "{out}");
+        pool.shutdown_all().await;
+        let _ = std::fs::remove_file(&link);
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[tokio::test]

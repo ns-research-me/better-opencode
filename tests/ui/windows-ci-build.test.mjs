@@ -1,12 +1,11 @@
 /* Round 296 CI Windows build preparation: the
  * near-black redesign was approved 2026-12-18
  * and the Windows proof route is CI only (not
- * the owner's PC). The parked manual workflow
- * must test first, build the Tauri shell into
- * unsigned NSIS/MSI + exe, hash them, and
- * publish/sign nothing. Nothing here enables
- * Actions or publishes the repo — that stays
- * the owner's explicit go. Run:
+ * the owner's PC). The manual workflow must test
+ * first, build the Tauri shell into unsigned
+ * NSIS/MSI + exe, hash them, and publish/sign
+ * nothing by itself. The repo is public and
+ * v0.1.0 was published 2026-12-19. Run:
  * node --test tests/ui */
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -21,8 +20,9 @@ const ci = read(".github/workflows/ci.yml");
 const release = read(".github/workflows/release.yml");
 const tauri = JSON.parse(read("src-tauri/tauri.conf.json"));
 
-test("windows workflow is parked, manual-only, read-only, secret-free", () => {
-  assert.match(workflow, /PARKED — prepared locally, NOT published, NOT enabled/);
+test("windows workflow is manual-only, read-only, secret-free", () => {
+  assert.match(workflow, /v0\.1\.0 was\n# published 2026-12-19/);
+  assert.doesNotMatch(workflow, /PARKED/);
   assert.match(workflow, /redesign was APPROVED/);
   assert.match(workflow, /will not run it on his PC/);
   assert.match(workflow, /on:\n\s+workflow_dispatch:/);
@@ -91,7 +91,8 @@ test("artifacts are hashed and uploaded, never released", () => {
 });
 
 test("ci workflow keeps existing triggers, read-only", () => {
-  assert.match(ci, /PARKED — prepared locally, NOT published/);
+  assert.match(ci, /v0\.1\.0 released on\n# 2026-12-19/);
+  assert.doesNotMatch(ci, /PARKED/);
   assert.match(ci, /permissions:\n\s+contents: read/);
   assert.doesNotMatch(ci, /secrets\./);
 });

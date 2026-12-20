@@ -1,11 +1,9 @@
-# PARKED — prepared locally, NOT published.
-# This file exists only in the local working copy. It has not been
-# pushed to any remote and runs nowhere until the owner approves
-# publishing the repo + enabling Actions (see docs/RELEASING.md).
-# When approved and pushed as-is, it tests the headless workspace on
-# Linux/Windows/macOS and syntax-checks the UI. It publishes nothing:
-# no releases, no artifacts beyond the job logs, read-only token.
-name: CI (parked — not published)
+# CI — live since the repo was published and v0.1.0 released on
+# 2026-12-19 (see docs/RELEASING.md). It tests the headless
+# workspace on Linux/Windows/macOS and syntax-checks the UI. It
+# publishes nothing itself: no releases, no artifacts beyond the
+# job logs, read-only token.
+name: CI
 
 on:
   push:

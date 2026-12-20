@@ -67,8 +67,9 @@ test("binary metadata is consistent across Tauri and Cargo", () => {
   assert.match(policy, /app\.betteropencode\.desktop/);
 });
 
-test("release workflow is parked, verifiable, signing is a no-op", () => {
-  assert.match(workflow, /PARKED — prepared locally, NOT published, NOT enabled/);
+test("release workflow is manual, verifiable, signing is a no-op", () => {
+  assert.match(workflow, /v0\.1\.0 was\n# published 2026-12-19/);
+  assert.doesNotMatch(workflow, /PARKED/);
   assert.match(workflow, /workflow_dispatch:/);
   assert.doesNotMatch(workflow, /^\s+push:/m);
   assert.match(workflow, /permissions:\n\s+contents: read/);

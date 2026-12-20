@@ -1,8 +1,12 @@
 # Release status — 2026-12-19 (draft for the 16:04 report; numbers frozen round 427)
 
-**Nothing is published.** No repo, no release, no signing, no
-hosting. This file is a snapshot for the owner's go/no-go; silence
-is never a go. Detail and the full runbook: `docs/RELEASING.md`.
+**Update (2026-12-19, later that day): v0.1.0 is published** —
+the repo is public and the release (unsigned setup EXE/MSI/
+portable/`boc` CLI + `SHA256SUMS.txt`, built by Windows CI) is
+live. The snapshot below is the pre-release go/no-go record, kept
+as history: its decisions table and go sequence are superseded by
+the release having happened, and counts are frozen at round 427.
+Detail and the full runbook: `docs/RELEASING.md`.
 
 ## Done / proven (on the dev VM, this tree)
 
@@ -56,10 +60,9 @@ is never a go. Detail and the full runbook: `docs/RELEASING.md`.
 
 ## Packaged-ready (prepared, awaiting only the go)
 
-- Repo tree staged and audited locally (branch `main`, no
-  remote, uncommitted — commit author email is the owner's
-  choice).
-- Workflows parked but complete: CI (Linux/Windows/macOS tests),
+- Repo tree staged and audited locally (since published; see the
+  update at the top).
+- Workflows complete and live: CI (Linux/Windows/macOS tests),
   Windows build (manual dispatch, read-only token, no secrets),
   release build with SignPath placeholder (`if: false`).
 - Release notes drafted (`docs/RELEASE-NOTES-DRAFT.md`) with
@@ -68,11 +71,11 @@ is never a go. Detail and the full runbook: `docs/RELEASING.md`.
 
 ## Unproven (honest limits)
 
-- **The Windows shell has never compiled.** It is stub-checked
-  headlessly, but bundling, capabilities/ACL, WebView2, NSIS/MSI
-  generation, shortcut/uninstall entries and the smoke script
-  are proven only by the first Windows CI run. Budget fix
-  iterations there; that run — not the owner's PC — is the proof.
+- **The Windows shell had never compiled at snapshot time.** It
+  was stub-checked headlessly; bundling, capabilities/ACL,
+  WebView2, NSIS/MSI generation and the smoke script were proven
+  afterwards by the Windows CI runs that produced v0.1.0 — that
+  CI route, not the owner's PC, remains the proof.
 - Builds will be **unsigned**: SmartScreen warns on first run
   ("More info" → "Run anyway"). SignPath free signing applies
   only after the first public release; Store/MSIX is a later

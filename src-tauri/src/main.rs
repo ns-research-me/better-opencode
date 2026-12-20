@@ -5842,17 +5842,95 @@ impl ConnectResult {
     }
 }
 
-/// Open a URL in the system browser (OAuth sign-in). The URL comes from
-/// core's validated discovery metadata; the https check is belt and
-/// braces against argument injection into the opener command.
+/// True when `url` may be handed to the system browser opener:
+/// `https://` anywhere, `http://` only for loopback hosts
+/// (`localhost`, `127.0.0.0/8`, `::1`) — the same transport policy
+/// core's OAuth endpoint validation enforces (RFC 8252 loopback
+/// rules). Whitespace/control characters, quotes, backslashes and
+/// userinfo (`https://expected@evil/`) are refused outright, so
+/// nothing that reaches the opener can be re-parsed as extra
+/// arguments or disguise the real host.
+fn browser_url_allowed(url: &str) -> bool {
+    if url.is_empty()
+        || url
+            .chars()
+            .any(|c| c.is_whitespace() || c.is_control() || c == '"' || c == '\\')
+    {
+        return false;
+    }
+    let Some((scheme, rest)) = url.split_once("://") else {
+        return false;
+    };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    if authority.is_empty() || authority.contains('@') {
+        return false;
+    }
+    // Split host and optional port; a bare (unbracketed) IPv6 host
+    // or a non-numeric/oversized port is not a URL we open.
+    let host = if let Some(bracketed) = authority.strip_prefix('[') {
+        let Some((host, tail)) = bracketed.split_once(']') else {
+            return false;
+        };
+        if !tail.is_empty() && !valid_port(tail) {
+            return false;
+        }
+        host
+    } else {
+        match authority.split_once(':') {
+            Some((host, port)) => {
+                if port.contains(':') || !valid_port(&format!(":{port}")) {
+                    return false;
+                }
+                host
+            }
+            None => authority,
+        }
+    };
+    if host.is_empty() || host.contains('%') {
+        return false;
+    }
+    if scheme.eq_ignore_ascii_case("https") {
+        return true;
+    }
+    scheme.eq_ignore_ascii_case("http")
+        && (host.eq_ignore_ascii_case("localhost")
+            || host == "::1"
+            || host
+                .parse::<std::net::Ipv4Addr>()
+                .map(|ip| ip.is_loopback())
+                .unwrap_or(false))
+}
+
+/// `:port` tail with a numeric port in range.
+fn valid_port(tail: &str) -> bool {
+    tail.strip_prefix(':')
+        .map(|port| {
+            !port.is_empty()
+                && port.bytes().all(|b| b.is_ascii_digit())
+                && port.parse::<u32>().map(|n| n <= 65535).unwrap_or(false)
+        })
+        .unwrap_or(false)
+}
+
+/// Open a URL in the system browser (OAuth sign-in). The URL comes
+/// from core's validated discovery metadata; `browser_url_allowed`
+/// is belt and braces against argument injection into the opener.
+/// On Windows this must NOT go through `cmd /C start`: cmd splits
+/// the URL at `&` (every OAuth authorize URL has several query
+/// parameters, so the browser got a truncated URL and the rest was
+/// parsed as a command) and expands `%...%`. `rundll32
+/// url.dll,FileProtocolHandler` hands the URL to the default
+/// browser with no shell parsing.
 fn open_browser(url: &str) -> Result<(), String> {
-    if !url.starts_with("https://") {
-        return Err(format!("refusing to open non-https URL: {url}"));
+    if !browser_url_allowed(url) {
+        return Err(format!(
+            "refusing to open URL (https, or http on loopback only): {url}"
+        ));
     }
     #[cfg(windows)]
     let mut command = {
-        let mut c = std::process::Command::new("cmd");
-        c.args(["/C", "start", "", url]);
+        let mut c = std::process::Command::new("rundll32");
+        c.args(["url.dll,FileProtocolHandler", url]);
         c
     };
     #[cfg(target_os = "macos")]
@@ -9710,6 +9788,43 @@ mod tests {
         )
         .is_err());
         assert!(resolve_rerun_index(&[], &Rerun::Last { expected: None }).is_err());
+    }
+
+    #[test]
+    fn browser_opener_allows_https_and_loopback_http_only() {
+        // OAuth authorize URLs: https with several &-separated
+        // parameters (the shape cmd /C start used to truncate).
+        assert!(browser_url_allowed(
+            "https://auth.example.com/authorize?response_type=code&client_id=x&state=y%20z"
+        ));
+        assert!(browser_url_allowed("https://example.com:8443/cb"));
+        // Loopback http (local dev authorization servers).
+        assert!(browser_url_allowed(
+            "http://localhost:8080/authorize?a=1&b=2"
+        ));
+        assert!(browser_url_allowed("http://127.0.0.1:49152/callback"));
+        assert!(browser_url_allowed("http://127.5.6.7/callback"));
+        assert!(browser_url_allowed("http://[::1]:8080/callback"));
+        // Non-loopback http and other schemes.
+        assert!(!browser_url_allowed("http://example.com/authorize"));
+        assert!(!browser_url_allowed("http://localhost.evil.example/"));
+        assert!(!browser_url_allowed("http://128.0.0.1/"));
+        assert!(!browser_url_allowed("file:///etc/passwd"));
+        assert!(!browser_url_allowed("javascript:alert(1)"));
+        // Userinfo disguising the real host.
+        assert!(!browser_url_allowed("https://example.com@evil.example/"));
+        assert!(!browser_url_allowed("http://localhost@evil.example/"));
+        // Whitespace/control/quote/backslash: argument-injection shapes.
+        assert!(!browser_url_allowed("https://example.com/a b"));
+        assert!(!browser_url_allowed("https://example.com/a\tb"));
+        assert!(!browser_url_allowed("https://example.com/\"x"));
+        assert!(!browser_url_allowed("https://example.com\\@evil.example/"));
+        // Malformed authorities.
+        assert!(!browser_url_allowed("https:///no-host"));
+        assert!(!browser_url_allowed("https://example.com:notaport/"));
+        assert!(!browser_url_allowed("https://example.com:99999/"));
+        assert!(!browser_url_allowed("http://::1/callback"));
+        assert!(!browser_url_allowed(""));
     }
 
     #[test]

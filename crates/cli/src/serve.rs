@@ -7963,7 +7963,12 @@ fn serve_loop(state: Arc<ServerState>, listener: TcpListener) -> anyhow::Result<
 }
 
 fn open_browser(url: &str) {
-    // Only ever called behind `boc webui --open`.
+    // Only ever called behind `boc webui --open`, with the local
+    // loopback web UI URL. On Windows do NOT use `cmd /C start`:
+    // cmd splits the URL at `&` and expands `%...%`, truncating it
+    // and parsing the remainder as a command. `rundll32
+    // url.dll,FileProtocolHandler` passes the URL to the default
+    // browser with no shell parsing.
     #[cfg(target_os = "macos")]
     let mut command = {
         let mut c = Command::new("open");
@@ -7972,8 +7977,8 @@ fn open_browser(url: &str) {
     };
     #[cfg(target_os = "windows")]
     let mut command = {
-        let mut c = Command::new("cmd");
-        c.args(["/C", "start", "", url]);
+        let mut c = Command::new("rundll32");
+        c.args(["url.dll,FileProtocolHandler", url]);
         c
     };
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]

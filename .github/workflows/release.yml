@@ -1,10 +1,10 @@
-# PARKED — prepared locally, NOT published, NOT enabled.
-# This file exists only in the local working copy. It has not been
-# pushed to any remote and runs nowhere until the owner approves
-# publishing the repo + enabling Actions (see docs/RELEASING.md).
+# Release build — manual-only. The repo is public and v0.1.0 was
+# published 2026-12-19 (see docs/RELEASING.md); this workflow
+# builds release artifacts for inspection and creates no GitHub
+# Release by itself.
 #
-# Purpose (round 120, SignPath preparation): when the project is
-# public, release builds must be automated and verifiable from
+# Purpose (round 120, SignPath preparation): release builds must
+# be automated and verifiable from
 # public source — a SignPath Foundation eligibility requirement
 # (docs/CODE-SIGNING.md). This workflow builds the Windows
 # installers from the checked-out source, runs the tests first,
@@ -18,7 +18,7 @@
 # Even then it creates no GitHub Release by itself and publishes
 # nothing; artifacts are uploaded for inspection, and attaching
 # them to a release stays a manual owner act.
-name: Release build (parked — manual, unsigned until SignPath)
+name: Release build (manual, unsigned until SignPath)
 
 on:
   workflow_dispatch:

@@ -1,7 +1,5 @@
-# PARKED — prepared locally, NOT published, NOT enabled.
-# This file exists only in the local working copy. It has not been
-# pushed to any remote and runs nowhere until the owner approves
-# publishing the repo + enabling Actions (see docs/RELEASING.md).
+# Windows build — manual-only. The repo is public and v0.1.0 was
+# published 2026-12-19 from this CI route (see docs/RELEASING.md).
 #
 # Round 296 (2026-12-18): the near-black redesign was APPROVED by
 # the owner, and the Windows build proof route is CI only — he
@@ -10,12 +8,11 @@
 # UNSIGNED NSIS/MSI installers plus the bare exe, SHA256SUMS.txt
 # hashes exactly what was built, and all of it uploads as a
 # short-lived workflow artifact for inspection. It creates no
-# GitHub Release, signs nothing (SignPath stays the parked
-# placeholder in release.yml), uses no secrets, and publishes
-# nothing. First proof = first green run after the publish go;
-# until then this is prepared, not proven (the shell has never
-# compiled on the authoring VM — webkit2gtk/gtk missing there).
-name: Windows build (parked — manual, unsigned, not a release)
+# GitHub Release, signs nothing (SignPath stays the placeholder
+# in release.yml), uses no secrets, and publishes nothing by
+# itself — attaching artifacts to a release stays a manual owner
+# act (v0.1.0, 2026-12-19, was published that way).
+name: Windows build (manual, unsigned, not a release)
 
 on:
   workflow_dispatch:
@@ -112,9 +109,10 @@ jobs:
       # Product name / version / identifier come from
       # src-tauri/tauri.conf.json: working title
       # "Better OpenCode", 0.1.0, placeholder identifier
-      # app.betteropencode.desktop — final name/identifier
-      # stay parked until the owner decides, before any
-      # signed/public release.
+      # app.betteropencode.desktop — kept for the v0.1.0 public
+      # release (2026-12-19); revisit the name before the first
+      # signed release, knowing an identifier change breaks app
+      # identity (updates, per-app data, keyring entries).
       # tauri-bundler downloads its WiX/NSIS tools on first use
       # into %LOCALAPPDATA%\tauri; no extra install step is
       # needed, but caching that folder removes a network
