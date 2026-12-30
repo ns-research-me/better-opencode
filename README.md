@@ -27,7 +27,7 @@ fixture session. More in [Screenshots](#screenshots) below.
 
 ## Install (Windows)
 
-Once the v1 release assets are published on GitHub Releases, pick
+Download a v0.1.0 release asset from GitHub Releases and pick
 one — the first three are the same desktop app, built from this
 source by CI, plus the `boc` CLI:
 
