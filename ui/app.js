@@ -5857,7 +5857,7 @@ function renderMarkdown(text) {
    * destination or title never counts as a
    * reference (see header). */
   const stripInlineLinks = (s) => s.replace(
-    /!?\[[^\]]*\]\([ \t]*(?:<https?:[^\s>]+>|https?:[^\s()]+(?:\([^\s()]*\)[^\s()]*)*)(?:[ \t]+(?:"[^"]*"|'[^']*'))?[ \t]*\)/gi,
+    /!?\[[^\[\]]*\]\([ \t]*(?:<https?:[^\s>]+>|https?:[^\s()]+(?:\([^\s()]*\)[^\s()]*)*)(?:[ \t]+(?:"[^"]*"|'[^']*'))?[ \t]*\)/gi,
     "");
   const fnOrder = [];
   if (fnDefs.size) {
@@ -6003,7 +6003,7 @@ function renderMarkdown(text) {
       return ok ? out : null;
     };
     t = t.replace(
-      /\[([^\]]+)\]\([ \t]*(?:&lt;(https?:[^\s]+?)&gt;|(https?:[^\s()]+(?:\([^\s()]*\)[^\s()]*)*))(?:[ \t]+(?:&quot;((?:[^&]|&(?!quot;))*)&quot;|&#39;((?:[^&]|&(?!#39;))*)&#39;))?[ \t]*\)/gi,
+      /\[([^\[\]]+)\]\([ \t]*(?:&lt;(https?:[^\s]+?)&gt;|(https?:[^\s()]+(?:\([^\s()]*\)[^\s()]*)*))(?:[ \t]+(?:&quot;((?:[^&]|&(?!quot;))*)&quot;|&#39;((?:[^&]|&(?!#39;))*)&#39;))?[ \t]*\)/gi,
       (m, linkText, angleUrl, bareUrl, dqTitle, sqTitle) => {
         const url = unholdAttr(angleUrl || bareUrl);
         if (url === null) return m;
@@ -6112,17 +6112,38 @@ function renderMarkdown(text) {
       /&lt;(https?:\/\/[^\s\uE000\uE001]+?)&gt;/gi,
       (m, url) => autolinkOk(url)
         ? hold(linkHtml(url, url)) : m);
+    /* R10-05: find URL candidates directly, then validate the prefix from
+     * the characters before each match. The old combined regex began with
+     * `(?:^|[^\w])[*_~]+`, so a long run of `*` with no URL retried from
+     * every position (quadratic: 80k stars froze the UI for ~9 s). This
+     * scanner is linear in the input. Semantics are unchanged: the prefix
+     * must be start-of-text, whitespace, ( [ {, a placeholder, an escaped
+     * quote, or an emphasis run that starts the text or follows a non-word
+     * character. A quote right after "=" is an escaped attribute value
+     * (raw HTML stays literal), not a quoted URL in prose. */
+    const autolinkPrefixOk = (whole, offset) => {
+      if (offset === 0) return true;
+      const q = offset >= 6 && whole.startsWith("&quot;", offset - 6);
+      const a = offset >= 5 && whole.startsWith("&#39;", offset - 5);
+      if (q || a) {
+        const len = q ? 6 : 5;
+        return !(offset > len && whole[offset - len - 1] === "=");
+      }
+      const prev = whole[offset - 1];
+      if (prev === "\uE001" || prev === "(" || prev === "[" ||
+          prev === "{" || /\s/.test(prev)) return true;
+      let runStart = offset;
+      while (runStart > 0 && "*_~".includes(whole[runStart - 1])) runStart--;
+      if (runStart === offset) return false;
+      return runStart === 0 || !/\w/.test(whole[runStart - 1]);
+    };
     t = t.replace(
-      /(^|[\s([{]|\uE001|&quot;|&#39;|(?:^|[^\w])[*_~]+)(https?:\/\/[^\s\uE000\uE001]+)/gi,
-      (m, pre, candidate, offset, whole) => {
-        /* A quote right after "=" is an escaped
-         * attribute value (raw HTML stays literal),
-         * not a quoted URL in prose. */
-        if ((pre === "&quot;" || pre === "&#39;") &&
-            whole[offset - 1] === "=") return m;
+      /https?:\/\/[^\s\uE000\uE001]+/gi,
+      (candidate, offset, whole) => {
+        if (!autolinkPrefixOk(whole, offset)) return candidate;
         const [url, suffix] = trimAutolink(candidate);
         return autolinkOk(url)
-          ? pre + hold(linkHtml(url, url)) + suffix : m;
+          ? hold(linkHtml(url, url)) + suffix : candidate;
       });
     /* Round 211: footnote references (see header).
      * Held aside like links, so emphasis can wrap a
