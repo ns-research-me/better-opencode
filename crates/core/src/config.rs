@@ -2739,12 +2739,12 @@ pub fn redact_url(raw: &str) -> String {
     }
 }
 
-/// Why an endpoint URL is unusable, if it is. Mirrors the shell's
-/// custom-provider rule: HTTPS anywhere, HTTP only on loopback —
-/// otherwise the API key would travel in cleartext. The raw URL is
-/// never included: it may carry credentials or a query token.
+/// Why a provider endpoint URL is unusable, if it is. R10-02: delegate to
+/// the runtime provider validation (single source of truth) so config
+/// validation/`boc doctor` and the request path agree on `*.localhost`,
+/// credentials, query/fragment and whitespace. The raw URL is never echoed.
 pub(crate) fn endpoint_problem(base_url: &str) -> Option<String> {
-    endpoint_problem_label(base_url, "base_url")
+    crate::provider::endpoint_problem(base_url)
 }
 
 fn endpoint_problem_label(raw_url: &str, label: &str) -> Option<String> {
@@ -11875,5 +11875,39 @@ mod tests {
         assert_eq!(imported.policies, None);
         assert_eq!(imported.experimental, None);
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn provider_base_url_validation_matches_the_runtime_endpoint_rules() {
+        // R10-02: config validation used a looser, duplicated URL validator
+        // than the runtime provider client. `*.localhost` was rejected even
+        // though the runtime allows it, while query strings were accepted
+        // even though the runtime refuses them.
+        let with_url = |url: &str| {
+            let mut config = AppConfig::default();
+            config.providers.push(ProviderConfig {
+                id: "dev".to_string(),
+                base_url: Some(url.to_string()),
+                ..Default::default()
+            });
+            config
+        };
+        let (_, errors, _) = summarize(&with_url("http://dev.localhost:11434/v1"), &|_| None);
+        assert!(
+            errors.is_empty(),
+            "dev.localhost must be accepted: {errors:?}"
+        );
+        let (_, errors, _) = summarize(
+            &with_url("https://api.example.com/v1?token=SECRET-XYZ"),
+            &|_| None,
+        );
+        assert!(
+            errors.iter().any(|e| e.contains("query string")),
+            "query URL must be refused: {errors:?}"
+        );
+        assert!(
+            errors.iter().all(|e| !e.contains("SECRET-XYZ")),
+            "the URL/query must not be echoed: {errors:?}"
+        );
     }
 }
