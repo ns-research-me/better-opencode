@@ -569,6 +569,7 @@ impl Tool for ApplyPatchTool {
                             "Update File {path}: is a directory — patches update files only"
                         ));
                     }
+                    crate::tools::ensure_text_file_size(&abs, &format!("Update File {path}"))?;
                     let before = std::fs::read_to_string(&abs).with_context(|| {
                         format!("Update File {path}: cannot read as UTF-8 text")
                     })?;
@@ -1005,6 +1006,29 @@ mod tests {
             std::fs::read_to_string(root.join("a.txt")).unwrap(),
             "hello\n"
         );
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[tokio::test]
+    async fn update_file_refuses_oversized_target_before_reading() {
+        let root = temp_project();
+        let huge = root.join("huge.txt");
+        let f = std::fs::File::create(&huge).unwrap();
+        f.set_len(crate::tools::MAX_TEXT_FILE_BYTES + 1).unwrap();
+        drop(f);
+        let registry = crate::tools::ToolRegistry::with_builtins(&root);
+        let patch = "*** Begin Patch\n*** Update File: huge.txt\n@@\n-x\n+y\n*** End Patch\n";
+        let err = registry
+            .execute(
+                "apply_patch",
+                &json!({"patchText": patch}),
+                &crate::tools::approve_all,
+            )
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("cap files at"), "{err}");
+        assert!(err.contains("Update File huge.txt"), "{err}");
         std::fs::remove_dir_all(&root).ok();
     }
 }

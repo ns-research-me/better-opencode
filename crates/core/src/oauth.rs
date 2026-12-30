@@ -847,7 +847,11 @@ impl StoredTokens {
         now: i64,
     ) -> Self {
         Self {
-            expires_at_unix: response.expires_in.map(|s| now + s as i64),
+            // R11: saturating conversion/add so a huge provider expires_in
+            // cannot wrap negative (immediate expiry) and overflow debug.
+            expires_at_unix: response
+                .expires_in
+                .map(|s| now.saturating_add(i64::try_from(s).unwrap_or(i64::MAX))),
             // Servers may omit a new refresh token on refresh; keep the old.
             refresh_token: response
                 .refresh_token
@@ -863,7 +867,7 @@ impl StoredTokens {
     /// the caller refreshes then.
     pub fn is_expired_at(&self, now: i64, leeway_secs: i64) -> bool {
         self.expires_at_unix
-            .map(|exp| now + leeway_secs >= exp)
+            .map(|exp| now.saturating_add(leeway_secs) >= exp)
             .unwrap_or(false)
     }
 
@@ -1735,6 +1739,17 @@ mod tests {
         let json = serde_json::to_string(&stored).unwrap();
         let back: StoredTokens = serde_json::from_str(&json).unwrap();
         assert_eq!(back, stored);
+
+        // R11: numeric-edge expiry. A huge provider `expires_in` used to
+        // wrap negative on `s as i64` (token immediately "expired"), and
+        // is_expired_at(i64::MAX, 60) overflowed `now + leeway`.
+        let huge: TokenResponse =
+            serde_json::from_str(r#"{"access_token":"at-huge","expires_in":18446744073709551615}"#)
+                .unwrap();
+        let huge_stored = StoredTokens::from_response_at(huge, None, 1_000);
+        assert_eq!(huge_stored.expires_at_unix, Some(i64::MAX));
+        assert!(!huge_stored.is_expired_at(i64::MAX - 1_000, 60));
+        assert!(stored.is_expired_at(i64::MAX, 60));
     }
 
     #[test]

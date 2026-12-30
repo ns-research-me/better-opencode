@@ -161,7 +161,7 @@ test("round 423 workflow audit: credentials, caches, staging, smoke", () => {
   assert.match(ci, /timeout-minutes: 30/);
   for (const wf of [workflow, release]) {
     assert.match(wf, /shared-key: windows/);
-    assert.match(wf, /actions\/cache@v4/);
+    assert.match(wf, /actions\/cache@0057852bfaa89a56745cba8c7296529d2fc39830/);
     assert.match(wf, /cargo-tauri\.exe/);
     assert.match(wf, /cache-hit != 'true'/);
     assert.match(wf, /cargo tauri --version/);
@@ -175,7 +175,8 @@ test("round 423 workflow audit: credentials, caches, staging, smoke", () => {
     /* Smoke runs on the runner for the full set, before
        upload; upload still happens after a smoke failure. */
     const smokeAt = wf.indexOf("smoke-windows.ps1");
-    const uploadAt = wf.indexOf("actions/upload-artifact@v4");
+    const uploadAt = wf.indexOf(
+      "actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02");
     assert.ok(smokeAt > -1 && uploadAt > smokeAt);
     assert.match(wf, /contains\(inputs\.bundles, 'nsis'\)/);
     assert.match(wf, /hashFiles\('dist\/SHA256SUMS\.txt'\)/);
@@ -205,10 +206,9 @@ test("round 424 first-compile preemption: CLI pin, ACL, bundle surface", () => {
   const cap = JSON.parse(read("src-tauri/capabilities/default.json"));
   assert.deepEqual(cap.windows, ["main"]);
   assert.deepEqual(cap.permissions,
-    ["core:default", "core:event:default",
-     "dialog:allow-open", "dialog:allow-save"]);
+    ["core:event:allow-listen", "core:event:allow-unlisten"]);
   /* Plugins initialised in Rust match the capability surface:
-     dialog granted, notification deliberately Rust-only. */
+     dialog + notification are Rust-only (F-04 least privilege). */
   const shell = read("src-tauri/src/main.rs");
   assert.match(shell, /\.plugin\(tauri_plugin_dialog::init\(\)\)/);
   assert.match(shell, /\.plugin\(tauri_plugin_notification::init\(\)\)/);

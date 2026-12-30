@@ -1,9 +1,11 @@
 # Contributing
 
-Better OpenCode (name undecided) is an MVP under active construction
-and is **not released yet**. The desktop shell has not been compiled
-on the dev VM (no webkit2gtk/gtk dev libraries there), so the most
-valuable contribution right now is a real desktop build report.
+Better OpenCode is a pre-1.0 project under active construction;
+**v0.1.0 is released** (unsigned installers, check-only updates - see
+`docs/RELEASING.md` and `docs/RELEASE-STATUS-2026-12-19.md`). The
+headless core/CLI build and test on Windows/Linux/macOS; the Tauri
+desktop shell is compiled and bundled in Windows CI, so a real desktop
+build report or platform fix is always valuable.
 
 ## Build and test (headless, works anywhere)
 

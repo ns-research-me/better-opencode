@@ -1,12 +1,14 @@
 # Code signing policy
 
-**Status: prepared, not applied for, nothing signed yet.** The
-project is pre-release and unpublished (working title "Better
-OpenCode", final name parked — see [RELEASING.md](RELEASING.md)).
-No signed binaries exist, no application has been submitted to
-SignPath or to the Microsoft Store, and this page existing does
-not claim otherwise. It records the approved plan so the project
-is ready to apply after its first release:
+**Status: prepared, not applied for, nothing signed yet.** v0.1.0
+was published on 2026-12-19 as **unsigned** Windows/Linux-style
+release assets (see [RELEASING.md](RELEASING.md) and
+`docs/RELEASE-STATUS-2026-12-19.md`);
+the project is still pre-1.0 and the working title/final name remains
+parked (see [RELEASING.md](RELEASING.md)). No signed binaries exist,
+no application has been submitted to SignPath or to the Microsoft
+Store, and this page existing does not claim otherwise. It records
+the approved plan for signing from the next release onward:
 
 1. **Windows installers (NSIS/MSI)** — free code signing for
    open-source projects via the SignPath Foundation, applied for
@@ -100,9 +102,10 @@ settled before then):
   `bundle.copyright` in `src-tauri/tauri.conf.json`, `authors` in
   the Cargo metadata. An individual, honestly named; no invented
   company.
-- Bundle identifier: `app.betteropencode.desktop` — a
-  placeholder tied to the working title, to be finalised with
-  the name before the first release.
+- Bundle identifier: `app.betteropencode.desktop` - a
+  placeholder tied to the working title in v0.1.0; changing it after
+  the first public release is an identity break, so finalise it
+  deliberately with any rename before the first signed release.
 
 ## Privacy position
 

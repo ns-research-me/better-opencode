@@ -1,0 +1,44 @@
+# cargo-deny policy for both lockfiles (workspace and src-tauri).
+# Run: cargo deny --manifest-path Cargo.toml check
+#      cargo deny --manifest-path src-tauri/Cargo.toml check
+[graph]
+all-features = true
+
+[advisories]
+# The three known-unmaintained Linux-only crates come via keyring -> zbus.
+# They are warnings, not vulnerabilities, and have no fixed upgrade yet;
+# documented in docs/DEPENDENCIES.md.
+ignore = [
+    { id = "RUSTSEC-2026-0371", reason = "zbus_names unmaintained via keyring on Linux; no fixed upgrade (docs/DEPENDENCIES.md)" },
+    { id = "RUSTSEC-2026-0370", reason = "zvariant unmaintained via keyring on Linux; no fixed upgrade (docs/DEPENDENCIES.md)" },
+    { id = "RUSTSEC-2026-0372", reason = "zvariant_derive unmaintained via keyring on Linux; no fixed upgrade (docs/DEPENDENCIES.md)" },
+]
+
+[licenses]
+confidence-threshold = 0.9
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Unicode-3.0",
+    "Zlib",
+    "MPL-2.0",
+    "BSL-1.0",
+    "CC0-1.0",
+    "CDLA-Permissive-2.0",
+    "OpenSSL",
+]
+
+[bans]
+multiple-versions = "warn"
+# Path-only workspace dependencies (boc-core = { path = "../core" }) count as
+# wildcard specs; keep the check visible without failing on our own crate.
+wildcards = "warn"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

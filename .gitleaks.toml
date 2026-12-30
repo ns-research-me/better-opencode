@@ -1,0 +1,17 @@
+# Gitleaks configuration. Extends the default rules and allowlists exactly two
+# reviewed false positives (both are test/doc fixture strings, not secrets):
+#   - crates/core/src/web.rs: doc comment "Firecrawl/Perplexity" matched by
+#     generic-api-key;
+#   - crates/cli/src/serve.rs: test marker "pasted-key-marker-410".
+# Matching is on the finding line, not a whole-file exclusion, so new secrets
+# in those files are still reported.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Reviewed non-secret fixtures (see audit SAST reconciliation)"
+regexTarget = "line"
+regexes = [
+  '''Firecrawl/Perplexity''',
+  '''pasted-key-marker-410''',
+]

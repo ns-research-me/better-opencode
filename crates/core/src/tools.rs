@@ -602,10 +602,25 @@ impl ToolContext {
                         }
                         break;
                     }
-                    Err(_) => match ancestor.parent() {
-                        Some(parent) => ancestor = parent,
-                        None => break,
-                    },
+                    Err(_) => {
+                        // F-06: canonicalize fails for a dangling symlink, so
+                        // walking past it to the parent used to let write_file
+                        // follow the link and create its target OUTSIDE the
+                        // root. Refuse any unresolved component that is itself
+                        // a symlink/reparse point, including symlink loops.
+                        if std::fs::symlink_metadata(ancestor)
+                            .map(|meta| meta.file_type().is_symlink())
+                            .unwrap_or(false)
+                        {
+                            return Err(anyhow!(
+                                "path '{path}' escapes the project root via a dangling symlink"
+                            ));
+                        }
+                        match ancestor.parent() {
+                            Some(parent) => ancestor = parent,
+                            None => break,
+                        }
+                    }
                 }
             }
         }
@@ -1335,6 +1350,26 @@ pub const MAX_DIRECTORY_ENTRIES: usize = 50_000;
 pub const MAX_READ_PAGE_LINES: usize = 2_000;
 pub const MAX_READ_PAGE_BYTES: usize = 51_200;
 pub const MAX_READ_LINE_CHARS: usize = 2_000;
+/// F-05: read_file/edit_file/apply_patch load the whole file into memory before
+/// applying their own 51 KiB output/page caps. A huge text file in a hostile
+/// checkout could therefore exhaust memory during a read-only tool call.
+/// Refuse text files above this size before reading them.
+pub const MAX_TEXT_FILE_BYTES: u64 = 64 * 1024 * 1024;
+
+/// Refuse an oversized text file before `read_to_string` allocates it.
+pub(crate) fn ensure_text_file_size(path: &Path, display: &str) -> anyhow::Result<()> {
+    let meta = std::fs::metadata(path).with_context(|| format!("cannot stat {display}"))?;
+    if meta.len() > MAX_TEXT_FILE_BYTES {
+        anyhow::bail!(
+            "{display} is {} bytes; text tools cap files at {} bytes ({} MiB) to bound memory use \
+             - use search/grep to inspect part of it",
+            meta.len(),
+            MAX_TEXT_FILE_BYTES,
+            MAX_TEXT_FILE_BYTES / (1024 * 1024)
+        );
+    }
+    Ok(())
+}
 
 /// OpenCode's `read` tool (rounds 346-347): a
 /// text file, or a non-recursive directory
@@ -1449,6 +1484,7 @@ impl Tool for ReadFileTool {
             .context("directory listing task failed")??;
             return Ok(tool_output.truncate_output(out, false));
         }
+        ensure_text_file_size(&path, &ctx.relative(&path))?;
         let content = tokio::fs::read_to_string(&path)
             .await
             .with_context(|| format!("cannot read {}", ctx.relative(&path)))?;
@@ -1881,6 +1917,7 @@ impl Tool for EditFileTool {
                 "old_text and new_text must differ; a no-op edit changes nothing"
             ));
         }
+        ensure_text_file_size(&path, &ctx.relative(&path))?;
         let content = tokio::fs::read_to_string(&path)
             .await
             .with_context(|| format!("cannot read {}", ctx.relative(&path)))?;
@@ -3388,6 +3425,38 @@ mod tests {
         std::os::unix::fs::symlink(&outside, root.join("link")).unwrap();
         let ctx = ToolContext::new(&root);
         assert!(ctx.resolve("link/secret.txt").is_err());
+        std::fs::remove_dir_all(&root).ok();
+        std::fs::remove_dir_all(&outside).ok();
+    }
+
+    /// F-06: canonicalize() fails on a dangling symlink, so the old ancestor
+    /// walk skipped the link and allowed write_file to follow it. The target
+    /// path below does not exist yet, so writing must be refused and nothing
+    /// may appear outside the project root.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn sandbox_rejects_dangling_symlink_write_escape() {
+        let root = temp_project();
+        let outside = temp_project();
+        let target = outside.join("created-outside.txt");
+        std::os::unix::fs::symlink(&target, root.join("dangling.txt")).unwrap();
+        let ctx = ToolContext::new(&root);
+        assert!(ctx.resolve("dangling.txt").is_err());
+        let registry = ToolRegistry::with_builtins(&root);
+        let err = registry
+            .execute(
+                "write_file",
+                &json!({"path": "dangling.txt", "content": "escaped"}),
+                &approve_all,
+            )
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("dangling symlink"), "{err}");
+        assert!(
+            !target.exists(),
+            "write followed the dangling symlink outside root"
+        );
         std::fs::remove_dir_all(&root).ok();
         std::fs::remove_dir_all(&outside).ok();
     }
@@ -5305,6 +5374,42 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(out, "original\n");
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[tokio::test]
+    async fn oversized_text_files_are_refused_before_loading_into_memory() {
+        let root = temp_project();
+        let huge = root.join("huge.txt");
+        let f = std::fs::File::create(&huge).unwrap();
+        f.set_len(MAX_TEXT_FILE_BYTES + 1).unwrap();
+        drop(f);
+        let registry = ToolRegistry::with_builtins(&root);
+
+        for (tool, args) in [
+            ("read_file", json!({"path": "huge.txt"})),
+            (
+                "read_file",
+                json!({"path": "huge.txt", "offset": 0, "limit": 5}),
+            ),
+            (
+                "edit_file",
+                json!({"path": "huge.txt", "old_text": "x", "new_text": "y"}),
+            ),
+        ] {
+            let err = registry
+                .execute(tool, &args, &approve_all)
+                .await
+                .unwrap_err()
+                .to_string();
+            assert!(err.contains("cap files at"), "{tool}: {err}");
+            assert!(err.contains("huge.txt"), "{tool}: {err}");
+        }
+        // The refusal happens before reading: the sparse file is untouched.
+        assert_eq!(
+            std::fs::metadata(&huge).unwrap().len(),
+            MAX_TEXT_FILE_BYTES + 1
+        );
         std::fs::remove_dir_all(&root).ok();
     }
 }

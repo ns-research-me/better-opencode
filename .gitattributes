@@ -1,0 +1,18 @@
+# Normalize every text file to LF in the repository and in working trees on
+# every OS. The UI tests read source files and match literal "\n" patterns, so
+# a Windows checkout with core.autocrlf=true used to fail 63 of them.
+* text=auto eol=lf
+
+# Binary assets: never convert line endings.
+*.png binary
+*.ico binary
+*.icns binary
+*.bmp binary
+*.exe binary
+*.dll binary
+*.zip binary
+
+# Windows scripts stay LF like the rest of the tree (PowerShell handles LF).
+*.ps1 text eol=lf
+*.bat text eol=lf
+*.cmd text eol=lf

@@ -112,3 +112,24 @@ yanked-crate registry check timed out on this VM, so confirming
 runs used `--no-yanked` — yanked status is still unverified and
 should be re-checked in CI before any release. Detail:
 `docs/DEPENDENCIES.md`.
+
+## Addendum - independent fortress audit (2026-12-26)
+
+The historical sections above are kept as written. At the audited head
+(`de6a860`) plus the audit fix series:
+
+- Both lockfiles pass OSV/RustSec (`scripts/audit-deps.py`) and cargo-deny;
+  `.github/workflows/security.yml` now runs gitleaks, Semgrep, dependency
+  policy and the regression suite on every push/PR and weekly.
+- The "hand-edited config can still name remote http" residual above is
+  closed in code: `config.rs` validates every provider `base_url` with
+  `endpoint_problem` (HTTPS, or HTTP only on loopback; no credentials/query).
+- Desktop approval detail no longer truncates head-only at 500 characters;
+  bidi/control characters are rendered visibly (F-01).
+- Text file tools refuse files above 64 MiB before reading; the path sandbox
+  refuses dangling symlinks (F-05, F-06).
+- Local stdio MCP servers run with a scrubbed environment plus declared env
+  pairs (F-10); the webview capability is event listen/unlisten only (F-04).
+- Remaining accepted risks are listed in `SECURITY.md`; developer rules are
+  in `DEVELOPER_SECURITY_GUIDE.md`. Full evidence lives in the audit handoff
+  package, not in this historical document.

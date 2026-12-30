@@ -1,0 +1,37 @@
+# Repository-owned Semgrep rules for the vanilla-JS UI.
+# The UI has no framework escaping layer, so dynamic code execution and raw
+# HTML mutation APIs are banned outright; rendering must go through the
+# escaping DOM helpers / renderMarkdown (see DEVELOPER_SECURITY_GUIDE.md).
+rules:
+  - id: ui-no-dynamic-code-execution
+    languages: [javascript]
+    severity: ERROR
+    message: Dynamic code execution in the webview bypasses CSP discipline and the escaping layer; use explicit DOM APIs.
+    pattern-either:
+      - pattern: eval(...)
+      - pattern: new Function(...)
+      - pattern: window.eval(...)
+      - pattern: globalThis.eval(...)
+      - pattern: setTimeout("...", ...)
+      - pattern: setInterval("...", ...)
+
+  - id: ui-no-raw-html-mutation-outside-innerhtml
+    languages: [javascript]
+    severity: ERROR
+    message: Use textContent or an esc()ed innerHTML template; document.write / insertAdjacentHTML / outerHTML are untrusted HTML sinks.
+    pattern-either:
+      - pattern: document.write(...)
+      - pattern: $EL.insertAdjacentHTML(...)
+      - pattern: $EL.outerHTML = $V
+
+  - id: ui-no-inline-event-handler-attributes
+    languages: [javascript]
+    severity: ERROR
+    message: "Inline event-handler attributes in generated HTML are blocked by CSP and invite injection; attach addEventListener in JS instead."
+    pattern-regex: '(?i)on(?:click|error|load|mouseover|focus)\s*=\s*["'']'
+
+  - id: ui-no-javascript-urls-in-generated-markup
+    languages: [javascript]
+    severity: ERROR
+    message: "Do not generate javascript: URLs; links are restricted to http(s) or in-page #fragment anchors."
+    pattern-regex: 'href\s*=\s*["'']javascript:'

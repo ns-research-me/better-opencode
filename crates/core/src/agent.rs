@@ -1000,6 +1000,65 @@ pub fn tool_detail(call: &ToolCall) -> String {
     call.arguments.to_string()
 }
 
+/// Maximum characters shown in a desktop approval prompt after display
+/// sanitising. Larger payloads keep BOTH ends (see [`format_approval_detail`])
+/// so a destructive suffix can never be hidden behind a benign prefix.
+pub const APPROVAL_DETAIL_MAX_CHARS: usize = 8_000;
+
+/// Format security-relevant tool detail for a human approval prompt.
+///
+/// Two properties matter for consent:
+/// 1. Unicode bidirectional controls and invisible/control characters are
+///    rendered as visible `<U+XXXX>` tokens, so `echo ok\u{202E}...` cannot
+///    visually reorder the command the user is approving.
+/// 2. When the text exceeds `max_chars`, the head AND tail are preserved with
+///    an explicit omission marker - the old desktop modal kept only the first
+///    500 characters, letting a long benign prefix hide a trailing
+///    `; rm -rf ...` / newline-separated payload.
+///
+/// Display only: permission-rule matching and tool execution still use the
+/// raw [`tool_detail`].
+pub fn format_approval_detail(detail: &str, max_chars: usize) -> String {
+    fn escape_unsafe(ch: char) -> Option<String> {
+        let code = ch as u32;
+        let invisible_or_control = matches!(
+            ch,
+            '\u{061C}'
+                | '\u{200B}'..='\u{200F}'
+                | '\u{202A}'..='\u{202E}'
+                | '\u{2060}'..='\u{206F}'
+                | '\u{2028}' | '\u{2029}'
+                | '\u{FEFF}'
+        ) || (ch.is_control() && ch != '\n' && ch != '\t');
+        invisible_or_control.then(|| format!("<U+{code:04X}>"))
+    }
+
+    let escaped: String = detail
+        .chars()
+        .map(|ch| escape_unsafe(ch).unwrap_or_else(|| ch.to_string()))
+        .collect();
+    let total = escaped.chars().count();
+    if total <= max_chars {
+        return escaped;
+    }
+    // Clamp pathological small budgets so head + marker + tail always work.
+    let budget = max_chars.max(64);
+    let marker = format!(
+        "\n\u{2026}[{total} chars total; middle omitted from this prompt - showing head AND tail. \
+         Open the tool-call arguments to inspect the omitted middle before approving.]\u{2026}\n"
+    );
+    let marker_len = marker.chars().count();
+    let keep = budget.saturating_sub(marker_len).max(8);
+    let head_len = (keep * 3 / 5).max(1);
+    let tail_len = keep.saturating_sub(head_len).max(1);
+    let head: String = escaped.chars().take(head_len).collect();
+    let tail: String = escaped
+        .chars()
+        .skip(total.saturating_sub(tail_len))
+        .collect();
+    format!("{head}{marker}{tail}")
+}
+
 /// Round 241: identical consecutive calls that
 /// trigger the doom-loop guard. OpenCode triggers
 /// when the same tool call repeats 3 times with
@@ -4288,5 +4347,41 @@ mod tests {
             assert!(!detail.contains("sekrit"), "{name}: {detail}");
             assert!(!detail.contains("benign"), "{name}: {detail}");
         }
+    }
+
+    #[test]
+    fn approval_detail_keeps_both_ends_and_escapes_bidi_and_controls() {
+        // A destructive suffix behind thousands of benign characters must stay
+        // visible; the old desktop modal kept only the first 500 characters.
+        let long = format!(
+            "echo {}\nrm -rf /tmp/victim # dangerous suffix",
+            "A".repeat(12_000)
+        );
+        let shown = format_approval_detail(&long, APPROVAL_DETAIL_MAX_CHARS);
+        assert!(
+            shown.contains("rm -rf /tmp/victim # dangerous suffix"),
+            "tail lost: {shown:.200}"
+        );
+        assert!(
+            shown.contains("chars total; middle omitted"),
+            "omission not labelled"
+        );
+        assert!(shown.chars().count() <= APPROVAL_DETAIL_MAX_CHARS);
+
+        // Bidi overrides and control characters are rendered visibly, never raw.
+        let spoof = "echo ok\u{202E}txt.exe\u{202C}\r\n\u{1b}[31mred";
+        let safe = format_approval_detail(spoof, 500);
+        assert!(safe.contains("<U+202E>") && safe.contains("<U+202C>"));
+        assert!(safe.contains("<U+000D>") && safe.contains("<U+001B>"));
+        assert!(!safe
+            .chars()
+            .any(|c| matches!(c, '\u{202A}'..='\u{202E}' | '\u{1b}' | '\r')));
+        assert!(safe.contains('\n') && !safe.contains("<U+000A>"));
+
+        // Short ordinary text is unchanged.
+        assert_eq!(
+            format_approval_detail("cargo test --lib", 500),
+            "cargo test --lib"
+        );
     }
 }
