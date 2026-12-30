@@ -1023,9 +1023,12 @@ fn generate_token() -> anyhow::Result<String> {
 /// loop still runs over the longer input).
 fn token_matches(provided: &str, expected: &str) -> bool {
     let (a, b) = (provided.as_bytes(), expected.as_bytes());
-    let mut diff = (a.len() ^ b.len()) as u8;
+    // R10-01: keep the length XOR in usize. Casting it to u8 made lengths
+    // differing by 256 compare equal, and NUL padding compared equal to the
+    // "missing byte" 0 - so token + 256 NULs was accepted as a match.
+    let mut diff = a.len() ^ b.len();
     for i in 0..a.len().max(b.len()) {
-        diff |= a.get(i).copied().unwrap_or(0) ^ b.get(i).copied().unwrap_or(0);
+        diff |= usize::from(a.get(i).copied().unwrap_or(0) ^ b.get(i).copied().unwrap_or(0));
     }
     diff == 0 && !expected.is_empty()
 }
@@ -12347,7 +12350,7 @@ fn attach_turn(
                                     "y".to_string()
                                 } else {
                                     eprintln!(
-                                        "\n[permission] {} {}\nAllow? [y]es / [a]lways / [n]o: ",
+                                        "\n[permission] {} {}\nAllow? [y]es once / [a]lways ALL future calls of this tool / [n]o: ",
                                         payload
                                             .get("tool")
                                             .and_then(|v| v.as_str())
@@ -14638,6 +14641,23 @@ mod tests {
         assert!(!token_matches("abd", "abc"));
         assert!(!token_matches("abc", "abcd"));
         assert!(!token_matches("", ""));
+        // R10-01: lengths differing by a multiple of 256 used to cancel in
+        // the u8 length-XOR while NUL padding compared equal to "missing"
+        // bytes, accepting a token with trailing NULs.
+        let token = "audit-token-0123456789abcdef0123456789abcdef";
+        let padded = format!("{token}{}", "\0".repeat(256));
+        assert!(
+            !token_matches(&padded, token),
+            "trailing NULs must not match"
+        );
+        assert!(!token_matches(
+            &format!("{}{}", "\0".repeat(256), token),
+            token
+        ));
+        assert!(!token_matches(
+            &format!("{token}{}", "x".repeat(256)),
+            token
+        ));
     }
 
     #[test]
