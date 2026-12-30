@@ -3594,9 +3594,12 @@ impl McpStdioClient {
     }
 
     /// Like [`Self::spawn`], with extra environment variables for
-    /// the child (inherited environment plus these overrides; some
-    /// local servers take an API key this way). Values go to the
-    /// child process only — never written to config or logs here.
+    /// the child. F-10: the child environment is SCRUBBED
+    /// (`env_clear`) to a minimal runtime allowlist plus the
+    /// explicitly declared `env` pairs, so a local MCP server
+    /// (often a third-party npm/PyPI package) does not inherit the
+    /// user's provider API keys and cloud credentials. Values go to
+    /// the child process only - never written to config or logs here.
     pub fn spawn_with_env(
         command: &str,
         args: &[String],
@@ -3605,9 +3608,47 @@ impl McpStdioClient {
     ) -> Result<Self> {
         let mut cmd = Command::new(command);
         cmd.args(args)
+            .env_clear()
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit());
+        // Minimal non-secret runtime environment: enough for PATH lookup,
+        // interpreters (npx/python/uvx), caches and certificates to work;
+        // nothing credential-shaped is inherited implicitly.
+        for key in [
+            "PATH",
+            "PATHEXT",
+            "SystemRoot",
+            "WINDIR",
+            "COMSPEC",
+            "TEMP",
+            "TMP",
+            "TMPDIR",
+            "HOME",
+            "USERPROFILE",
+            "HOMEDRIVE",
+            "HOMEPATH",
+            "APPDATA",
+            "LOCALAPPDATA",
+            "ProgramFiles",
+            "ProgramFiles(x86)",
+            "ProgramData",
+            "LANG",
+            "LC_ALL",
+            "LC_CTYPE",
+            "TZ",
+            "XDG_CACHE_HOME",
+            "XDG_CONFIG_HOME",
+            "XDG_DATA_HOME",
+            "XDG_RUNTIME_DIR",
+            "SSL_CERT_FILE",
+            "SSL_CERT_DIR",
+            "NODE_EXTRA_CA_CERTS",
+        ] {
+            if let Some(value) = std::env::var_os(key) {
+                cmd.env(key, value);
+            }
+        }
         for (key, value) in env {
             cmd.env(key, value);
         }
@@ -5689,5 +5730,48 @@ for line in sys.stdin:
         let problem = bad.problem().unwrap();
         assert!(problem.contains("timeout.catalog"), "{problem}");
         assert!(!problem.contains("sekrit"), "{problem}");
+    }
+
+    #[test]
+    fn stdio_mcp_child_env_is_scrubbed_but_declared_env_survives() {
+        // F-10: a local MCP server must not inherit ambient API keys. This
+        // test fails on the pre-fix code, where the child inherited the full
+        // parent environment.
+        std::env::set_var("BOC_AUDIT_AMBIENT_SECRET", "leak-me");
+        let script = r#"
+let d = "";
+process.stdin.on("data", (c) => {
+  d += c;
+  const line = d.split("\n")[0];
+  if (!line) return;
+  const m = JSON.parse(line);
+  process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: m.id, result: {
+    ambient: process.env.BOC_AUDIT_AMBIENT_SECRET ?? null,
+    declared: process.env.BOC_AUDIT_DECLARED ?? null,
+    path: Boolean(process.env.PATH),
+  }}) + "\n");
+});
+"#;
+        let mut client = McpStdioClient::spawn_with_env(
+            "node",
+            &["-e".to_string(), script.to_string()],
+            None,
+            &[(
+                "BOC_AUDIT_DECLARED".to_string(),
+                "declared-value".to_string(),
+            )],
+        )
+        .expect("spawn node probe (Node.js is part of the test environment)");
+        let result = client
+            .request("probe", json!({}), Duration::from_secs(10))
+            .expect("probe response");
+        std::env::remove_var("BOC_AUDIT_AMBIENT_SECRET");
+        assert_eq!(
+            result["ambient"],
+            Value::Null,
+            "ambient secret leaked: {result}"
+        );
+        assert_eq!(result["declared"], "declared-value");
+        assert_eq!(result["path"], true, "PATH must survive for interpreters");
     }
 }
