@@ -7511,8 +7511,13 @@ fn parse_usage(value: Option<&Value>) -> Option<Usage> {
     if usage.is_null() {
         return None;
     }
-    let prompt_tokens = usage.get("prompt_tokens").and_then(Value::as_u64);
-    let completion_tokens = usage.get("completion_tokens").and_then(Value::as_u64);
+    // R10-04: usage_events stores counts as SQLite INTEGER (i64). Clamp
+    // provider-reported u64 values to i64::MAX here so a hostile/buggy
+    // response cannot wrap negative on the `as i64` storage cast and poison
+    // sums/statistics.
+    let storable = |v: Option<u64>| v.map(|n| n.min(i64::MAX as u64));
+    let prompt_tokens = storable(usage.get("prompt_tokens").and_then(Value::as_u64));
+    let completion_tokens = storable(usage.get("completion_tokens").and_then(Value::as_u64));
     // Round 287 cache/reasoning split, only as
     // reported. Spellings seen on OpenAI-compatible
     // endpoints: OpenAI/OpenRouter nest them under
@@ -7531,26 +7536,29 @@ fn parse_usage(value: Option<&Value>) -> Option<Usage> {
     // was omitted the split stands as reported.
     let prompt_details = usage.get("prompt_tokens_details");
     let completion_details = usage.get("completion_tokens_details");
-    let mut cached_tokens = usage_field(prompt_details, &["cached_tokens"]).or_else(|| {
+    let mut cached_tokens =
+        storable(usage_field(prompt_details, &["cached_tokens"]).or_else(|| {
+            usage_field(
+                Some(usage),
+                &[
+                    "prompt_cache_hit_tokens",
+                    "cache_read_input_tokens",
+                    "cached_tokens",
+                ],
+            )
+        }));
+    let mut cache_write_tokens = storable(
         usage_field(
-            Some(usage),
-            &[
-                "prompt_cache_hit_tokens",
-                "cache_read_input_tokens",
-                "cached_tokens",
-            ],
+            prompt_details,
+            &["cache_write_tokens", "cache_creation_tokens"],
         )
-    });
-    let mut cache_write_tokens = usage_field(
-        prompt_details,
-        &["cache_write_tokens", "cache_creation_tokens"],
-    )
-    .or_else(|| {
-        usage_field(
-            Some(usage),
-            &["cache_creation_input_tokens", "cache_write_input_tokens"],
-        )
-    });
+        .or_else(|| {
+            usage_field(
+                Some(usage),
+                &["cache_creation_input_tokens", "cache_write_input_tokens"],
+            )
+        }),
+    );
     if let Some(prompt) = prompt_tokens {
         let split = cached_tokens
             .unwrap_or(0)
@@ -7560,8 +7568,10 @@ fn parse_usage(value: Option<&Value>) -> Option<Usage> {
             cache_write_tokens = None;
         }
     }
-    let mut reasoning_tokens = usage_field(completion_details, &["reasoning_tokens"])
-        .or_else(|| usage_field(Some(usage), &["reasoning_tokens"]));
+    let mut reasoning_tokens = storable(
+        usage_field(completion_details, &["reasoning_tokens"])
+            .or_else(|| usage_field(Some(usage), &["reasoning_tokens"])),
+    );
     if let (Some(reasoning), Some(completion)) = (reasoning_tokens, completion_tokens) {
         if reasoning > completion {
             reasoning_tokens = None;
@@ -7570,7 +7580,7 @@ fn parse_usage(value: Option<&Value>) -> Option<Usage> {
     Some(Usage {
         prompt_tokens,
         completion_tokens,
-        total_tokens: usage.get("total_tokens").and_then(Value::as_u64),
+        total_tokens: storable(usage.get("total_tokens").and_then(Value::as_u64)),
         cached_tokens,
         cache_write_tokens,
         reasoning_tokens,
@@ -8370,6 +8380,12 @@ fn parse_retry_after(value: &str, now_epoch_secs: i64) -> Option<Duration> {
         _ => return None,
     };
     let year: i64 = parts.next()?.parse().ok()?;
+    // R10-03: bound the year before the civil-date arithmetic. An
+    // unbounded i64 year overflowed `era * 146_097` (debug panic, release
+    // wrap) on a provider-controlled Retry-After header.
+    if !(0..=9999).contains(&year) {
+        return None;
+    }
     let mut time = parts.next()?.split(':');
     let hour: i64 = time.next()?.parse().ok()?;
     let minute: i64 = time.next()?.parse().ok()?;
@@ -15072,6 +15088,24 @@ mod tests {
         })))
         .unwrap();
         assert_eq!(usage.cached_tokens, Some(42));
+        // R10-04: u64 counts above i64::MAX were cast to i64 on storage,
+        // wrapping negative. Provider-reported counts are clamped to the
+        // storable range before any cast so one hostile response cannot
+        // poison usage totals with negative numbers.
+        let cap = i64::MAX as u64;
+        let usage = parse_usage(Some(&json!({
+            "prompt_tokens": u64::MAX,
+            "completion_tokens": u64::MAX,
+            "total_tokens": u64::MAX,
+            "prompt_tokens_details": {"cached_tokens": u64::MAX},
+            "completion_tokens_details": {"reasoning_tokens": u64::MAX}
+        })))
+        .unwrap();
+        assert_eq!(usage.prompt_tokens, Some(cap));
+        assert_eq!(usage.completion_tokens, Some(cap));
+        assert_eq!(usage.total_tokens, Some(cap));
+        assert_eq!(usage.cached_tokens, Some(cap));
+        assert_eq!(usage.reasoning_tokens, Some(cap));
     }
 
     #[test]
@@ -15402,6 +15436,18 @@ mod tests {
         assert_eq!(parse_retry_after("soon", 0), None);
         assert_eq!(parse_retry_after("-5", 0), None);
         assert_eq!(parse_retry_after("Sun, 06 Foo 1994 08:49:37 GMT", 0), None);
+        // R10-03: extreme but syntactically valid years used to overflow the
+        // civil-date arithmetic (debug panic / release wrap) in a header that
+        // comes straight from the provider.
+        assert_eq!(
+            parse_retry_after("Sun, 06 Nov 999999999999999999 08:49:37 GMT", 0),
+            None
+        );
+        assert_eq!(
+            parse_retry_after("Thu, 01 Jan -9223372036854775808 00:00:00 GMT", 0),
+            None
+        );
+        assert_eq!(parse_retry_after("Sun, 06 Nov 10000 08:49:37 GMT", 0), None);
         // Only transient statuses retry.
         for code in [408, 429, 500, 502, 503, 504, 529] {
             assert!(
